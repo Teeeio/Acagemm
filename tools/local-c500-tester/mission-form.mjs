@@ -66,7 +66,7 @@ const choices = Object.freeze({
   mode: ['generic', 'fixed-example'],
   inputMode: ['form', 'spec-file'],
   language: ['', 'pytorch-python', 'cuda-cpp-extension', 'triton', 'mxmaca-cpp-extension', 'ascend-cpp-extension'],
-  target: ['', 'nvidia-gpu', 'C500', 'Ascend910B', 'C550', 'ascend-npu'],
+  target: ['', 'nvidia-gpu', 'C500', 'Ascend910B', 'C550', 'ascend-npu', 'MTT S4000'],
   execution: ['save', 'generate-only', 'start'],
   iterationMode: ['legacy', 'lean-sync', 'lean-async'], maxInFlight: ['2', '3'], funnelEnabled: [false, true],
   acceptancePolicyMode: ['legacy', 'protected'],
@@ -98,13 +98,13 @@ const choiceLabels = Object.freeze({
   form: '交互填写 (form)', 'spec-file': '导入已有规格 (spec-file)',
   'from-spec': '沿用规格 (from spec)', save: '保存任务 (save)', start: '启动本地迭代 (start)',
   'generate-only': '仅生成候选 (generate-only)', legacy: '沿用旧任务主场景策略', protected: '保护场景并冻结目标',
-  'nvidia-gpu': 'NVIDIA GPU', C500: '沐曦 C500 · 待机器验证', Ascend910B: '昇腾 910B · 待机器验证', C550: '沐曦 C550（历史固定示例）', 'ascend-npu': '昇腾 Ascend · 待验证',
+  'nvidia-gpu': 'NVIDIA GPU', C500: '沐曦 C500 · 待机器验证', Ascend910B: '昇腾 910B · 待机器验证', 'MTT S4000': '摩尔线程 MTT S4000 · MUSA', C550: '沐曦 C550（历史固定示例）', 'ascend-npu': '昇腾 Ascend · 待验证',
 });
 // Compact names for inline option lists; the full label stays in choiceLabels.
 const optionLabels = Object.freeze({
   generic: '通用任务', 'fixed-example': 'C550 示例', form: '交互填写', 'spec-file': '导入规格',
   'pytorch-python': 'PyTorch', 'cuda-cpp-extension': 'CUDA C++', triton: 'Triton', 'mxmaca-cpp-extension': 'MXMACA C++', 'ascend-cpp-extension': 'Ascend C++',
-  'nvidia-gpu': 'NVIDIA GPU', C500: '沐曦 C500 · 待机器验证', Ascend910B: '昇腾 910B · 待机器验证', C550: '沐曦 C550（历史固定示例）', 'ascend-npu': '昇腾(待验证)',
+  'nvidia-gpu': 'NVIDIA GPU', C500: '沐曦 C500 · 待机器验证', Ascend910B: '昇腾 910B · 待机器验证', 'MTT S4000': '摩尔线程 MTT S4000 · MUSA', C550: '沐曦 C550（历史固定示例）', 'ascend-npu': '昇腾(待验证)',
   save: '保存', 'generate-only': '仅生成候选', start: '启动本地迭代', legacy: '旧策略', protected: '保护场景',
 });
 // Dim examples shown in empty fields are never submitted. New generic drafts
@@ -639,6 +639,7 @@ export const missionFormHint = (draft, field) => {
     ? '保存只冻结配置；启动才经原任务入口开始生成与测试。精简模式须明确生成上限，且需要匹配的 Agent 与测试后端。'
     : '保存任务会冻结完整配置；Ctrl+S 保留可编辑草稿。仅生成需 Agent，本地迭代需测试后端；云端未部署。';
   if (field === 'language') {
+    if (draft.target === 'MTT S4000') return '摩尔线程 MTT S4000 使用 PyTorch，启动前检查当前实例的 MUSA 设备与版本。';
     if (draft.target === 'nvidia-gpu') return '目标为 NVIDIA GPU，可选 PyTorch、CUDA C++ 或 Triton；启动前需通过所选语言的环境检查。';
     if (['C500', 'C550'].includes(draft.target)) return '沐曦目标使用 MXMACA C++；PyTorch 等语言仍需目标适配和环境检查。';
     if (['Ascend910B', 'ascend-npu'].includes(draft.target)) return '昇腾目标使用 Ascend C++；PyTorch 等语言仍需目标适配和环境检查。';

@@ -1,4 +1,4 @@
-# C500 and Ascend910B package composition
+# Dedicated accelerator package composition
 
 A failed probe child's stdout is parsed only as a bounded JSON `blocked` or `failed` report
 (up to 32 KiB). Code/message/phase/role are allowlisted and length-limited under
@@ -12,8 +12,8 @@ qualification. This effect port is used only after a supervised failed task has
 confirmed release; candidate output is never input to that independent probe.
 A management-tool health observation alone cannot produce qualification.
 
-The pure accelerator-backends module declares local-metax-c500 and
-local-ascend910b, their exact targets, runner paths, adapter identities and package
+The pure accelerator-backends module declares local-metax-c500,
+local-ascend910b and local-musa, their exact targets, runner paths, adapter identities and package
 ports. No import probes a device. Static capability entries remain unverified,
 available=false and publishable=false; implementedLanguages describes software
 only and does not replace verified languages.
@@ -43,6 +43,9 @@ Actual qualification is explicit and requires:
 - 910B: OPERATOR_ASCEND910B_VERSIONS_JSON pins python, torch, torch_npu, cann,
   driver. Missing actual CANN/driver observations fail closed; a release lacking
   the worker's supported observation API needs an explicit observation adapter.
+- MTT S4000: OPERATOR_MUSA_VERSIONS_JSON pins python, torch, torch_musa, musa
+  and driver. The worker checks both a real MUSA tensor operation and positive
+  device Event timing before admitting the musa-mtt environment.
 - The dedicated worker's actual exact-device/API probe, exact version comparison,
   Python executable and both runner/base-engine byte digests.
 
@@ -71,13 +74,15 @@ dispatch; it never supplies a verdict.
 Ascend910B uses immutable staging, Python AST/local-import validation, per-file
 digests and preparation-release checks with `python-local-ascend910b@1`. This
 preparation proves syntax/materialization; native compilation/load and device
-correctness happen in the supervised runner. Both paths reuse the existing
-supervisor and queue rather than creating a second build scheduler.
+correctness happen in the supervised runner. MUSA uses the same Python staging
+contract with `python-local-musa@1` for the `musa-mtt/gpu` target, with
+`pytorch-python` as its only supported implementation. All three paths use the
+existing supervisor and queue.
 
 The store admits the explicit shared-host-accelerator development policy only
 for these exact environment/target pairs, enforced=false, adapter-enforced package
 boundary and publishable=false. Plain host CPU/unregistered/mismatched/publishable
-policies remain rejected. Both workers preserve independent oracle binding and
+policies remain rejected. The workers preserve independent oracle binding and
 typed terminal failures. Only the supervisor proves execution resource release.
 No new target experienceEvidence is minted or fed to the NVIDIA verifier.
 

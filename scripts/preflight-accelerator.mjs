@@ -7,7 +7,7 @@ const backendId = args.find(value => !value.startsWith('--'));
 const probeDevice = args.includes('--probe-device');
 const rootDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 try {
-  if (!findAcceleratorBackend(backendId) || args.some(value => value !== backendId && value !== '--probe-device')) throw Object.assign(new Error('Usage: node scripts/preflight-accelerator.mjs local-metax-c500|local-ascend910b [--probe-device]'), { code: 'ACCELERATOR_ARGUMENT_INVALID' });
+  if (!findAcceleratorBackend(backendId) || args.some(value => value !== backendId && value !== '--probe-device')) throw Object.assign(new Error('Usage: node scripts/preflight-accelerator.mjs local-metax-c500|local-ascend910b|local-musa [--probe-device]'), { code: 'ACCELERATOR_ARGUMENT_INVALID' });
   const report = await probeAcceleratorRuntime({ backendId, rootDir, probeDevice });
   console.log(JSON.stringify(report,null,2));
   // Metadata is an inspection, never executable readiness.

@@ -263,10 +263,9 @@ const readBoundCorrectnessFailure = async (task, result) => {
     const payload = task.payload, coverage = correctness?.coverage, cases = correctness?.caseResults;
     const total = task.matrix?.correctnessCases, executed = correctness?.executedCases, passed = correctness?.passedCases;
     const failure = correctness?.failure, last = cases?.at(-1);
-    const runtime = acceleratorBackend?.id === 'local-ascend910b' ? 'ascend910b-runner/v1' : 'metax-c500-runner/v1';
     if (!acceleratorBackend || result?.status !== 'failed' || result.inputIntegrity?.status === 'failed'
       || !isDeepStrictEqual(config?.argv, [sharedGpuPython, selectedRunner]) || status?.stage !== 'correctness_failed'
-      || result.environment?.runtime !== runtime || result.environment?.candidateDigest !== payload?.candidate?.digest
+      || result.environment?.runtime !== acceleratorBackend.runtime || result.environment?.candidateDigest !== payload?.candidate?.digest
       || !isDeepStrictEqual(task.matrix, payload?.matrix) || !isDeepStrictEqual(result.correctness, correctness)
       || !payload?.oracleRunPy || !payload?.runPy) return null;
     // These bindings come from the admitted, frozen task, not an error's role.
@@ -1007,7 +1006,7 @@ export const localC500Config = {
   enabled: process.env.OPERATOR_TEST_BACKEND === 'local-c500' || packageEnabled,
   simulation: simulationEnabled, mock: mockEnabled,
   liveHardware: acceleratorBackend ? false : sharedGpuEnabled || (!mockEnabled && !cpuE2eEnabled),
-  executionMode: acceleratorBackend ? (acceleratorBackend.target.device === 'npu' ? 'npu' : 'maca') : sharedGpuEnabled ? 'shared-host-gpu' : cpuE2eEnabled ? 'cpu-e2e' : simulationEnabled ? 'full-simulation' : mockEnabled ? 'hardware-mock' : 'real-c550',
+  executionMode: acceleratorBackend ? acceleratorBackend.executionMode : sharedGpuEnabled ? 'shared-host-gpu' : cpuE2eEnabled ? 'cpu-e2e' : simulationEnabled ? 'full-simulation' : mockEnabled ? 'hardware-mock' : 'real-c550',
   publishable: packageEnabled || cpuE2eEnabled ? false : true,
   qualificationRequired: Boolean(acceleratorBackend),
   taskRoot, commandConfigured: Boolean(commandTemplate), hardwareDisabled, scenario: iterativeMlaScenario ? mockScenario : null,

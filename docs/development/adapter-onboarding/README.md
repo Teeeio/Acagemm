@@ -31,7 +31,7 @@
 唯一声明点。每条能力记录适配器身份、锁定环境、目标（platform/device）、语言和**验证等级**：
 
 - `verified` —— 在本机真实跑过并留下可核对证据。当前只有 `local-shared-gpu` 一条。
-- `unverified` —— 契约已登记，但没有任何真实目标机证据。`ascend-npu` 与 `musa-mtt` 在此。
+- `unverified` —— 契约已登记，但没有任何真实目标机证据。`ascend-npu` 与 `local-musa` 等条目在此；已实现的后端仍需在当前实例通过明确的实机准入。
 
 `available` 是**派生值**（`verification === 'verified'`），不是可声明字段。于是未验证能力
 不可能返回虚假的 `available: true`——不是靠约定，是靠没有那个字段可写。

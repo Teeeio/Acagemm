@@ -9,7 +9,7 @@ import { findAcceleratorBackend } from '../client-runtime/accelerator-backends.m
 import { contentDigest } from '../client-runtime/execution-package-contract.mjs';
 const pause=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 const port=()=>new Promise((resolve,reject)=>{const server=net.createServer();server.once('error',reject);server.listen(0,'127.0.0.1',()=>{const value=server.address().port;server.close(error=>error?reject(error):resolve(value));});});
-for(const id of ['local-metax-c500','local-ascend910b'])test(id+' production composition: health/read-only queue and blocked package admission',async()=>{
+for(const id of ['local-metax-c500','local-ascend910b','local-musa'])test(id+' production composition: health/read-only queue and blocked package admission',async()=>{
   const home=await mkdtemp(path.resolve('.tmp-accelerator-api-'));
   const number=await port(),base='http://127.0.0.1:'+number;
   const environment={...process.env,API_PORT:String(number),SERVE_WEB:'false',OPERATOR_RUNTIME_MODE:'reference-fixture',OPERATOR_AUTO_TICK:'0',OPERATOR_HARDWARE_DISABLED:'1',

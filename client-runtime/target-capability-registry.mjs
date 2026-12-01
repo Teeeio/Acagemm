@@ -60,7 +60,7 @@ const declare = (capability) => {
 
 export const TARGET_CAPABILITIES = Object.freeze([
   ...ACCELERATOR_BACKENDS.map(backend => declare({ id: backend.id, label: backend.hardware + ' development adapter (machine unverified)',
-    vendor: backend.id === 'local-metax-c500' ? 'metax' : 'huawei', adapterId: backend.adapter.id, environmentId: backend.packagePort.environmentId,
+    vendor: backend.vendor, adapterId: backend.adapter.id, environmentId: backend.packagePort.environmentId,
     target: backend.target, languages: [], implementedLanguages: backend.implementationLanguages,
     verification: CAPABILITY_VERIFICATION.UNVERIFIED, unavailableReason: CAPABILITY_UNAVAILABLE_REASONS.NO_TARGET_MACHINE,
     evidence: null, qualificationRequired: true, publishable: false })),
@@ -102,18 +102,6 @@ export const TARGET_CAPABILITIES = Object.freeze([
     target: { platform: 'ascend-cann', device: 'npu' },
     // 没有实现就覆盖不了任何实现语言。留着 `['python']` 会让人以为这里已经能跑 Python，
     // 而那正是「未验证等级被悄悄升级」的起点——和 adapterId 填 null 是同一个理由。
-    languages: [],
-    verification: CAPABILITY_VERIFICATION.UNVERIFIED,
-    unavailableReason: CAPABILITY_UNAVAILABLE_REASONS.NO_TARGET_MACHINE,
-    evidence: null,
-  }),
-  declare({
-    id: 'musa-mtt',
-    label: 'Moore Threads MUSA',
-    vendor: 'moore-threads',
-    adapterId: null,
-    environmentId: 'musa-mtt',
-    target: { platform: 'musa-mtt', device: 'gpu' },
     languages: [],
     verification: CAPABILITY_VERIFICATION.UNVERIFIED,
     unavailableReason: CAPABILITY_UNAVAILABLE_REASONS.NO_TARGET_MACHINE,

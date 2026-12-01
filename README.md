@@ -8,6 +8,8 @@ Windows 本机界面预览直接双击项目根 `start.cmd`，加载当前源码
 
 当前开发入口：`npm run tui`。启动先选择进入已有 Mission 或创建新 Mission，再进入任务工作台；打开与保存任务不要求本地 GPU。通用创建默认使用分组交互表单，无需 JSON；任务规格文件可选导入，C550 固定模板为可选示例。工作台按 M 或 Esc 返回任务列表。Windows 分发包尚未完成。发布顺序为本地 NVIDIA → 沐曦和昇腾实机验证 → 云测试后端 → 产品发布；最新计划见 [Windows / TUI 发布计划](docs/development/WINDOWS_TUI_RELEASE_PLAN.md)。下方历史验收仅在原版本和原范围内有效。
 
+摩尔线程 MTT S4000 使用 Linux 上的 `npm run tester:musa`。镜像版本、设备检查和两轮算子样例见 [S4000 使用说明](manual-examples/musa-s4000/README.md)。
+
 > **最新入口（2026-09-15，Phase 3 软件批次）**：Phase 3（KernelWiki 导入器 + 确定性选择 +
 > 现有生产 API/prepare 集成）的**软件实现**已独立验收并集成，生产实现提交
 > `bb3ddd5dfbe9285ec982c795ede04595edcf69cf`（其后仅由 Root 补充 review 主题词，生产代码未再改动，

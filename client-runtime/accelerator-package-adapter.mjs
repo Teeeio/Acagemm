@@ -14,12 +14,20 @@ const targetNextAction = '目标设备初始化未通过；保留任务和候选
 const fail = (code, message, details = {}) => Object.assign(new Error(message), { code, status: 503, retryable: false, details: { ...details, nextAction: targetNextAction } });
 const digest = value => 'sha256:' + createHash('sha256').update(canonicalJson(value)).digest('hex');
 const byteDigest = bytes => 'sha256:' + createHash('sha256').update(bytes).digest('hex');
+const versionPolicies = {
+  'local-metax-c500': { setting: 'OPERATOR_METAX_C500_VERSIONS_JSON', required: ['python', 'torch', 'maca', 'driver'],
+    optional: ['compiler', 'triton'], packages: ['torch'] },
+  'local-ascend910b': { setting: 'OPERATOR_ASCEND910B_VERSIONS_JSON', required: ['python', 'torch', 'torch_npu', 'cann', 'driver'],
+    optional: ['compiler', 'triton'], packages: ['torch', 'torch-npu'] },
+  'local-musa': { setting: 'OPERATOR_MUSA_VERSIONS_JSON', required: ['python', 'torch', 'torch_musa', 'musa', 'driver'],
+    optional: [], packages: ['torch', 'torch-musa'] },
+};
 const pins = (id, environment) => {
-  const raw = environment[id === 'local-metax-c500' ? 'OPERATOR_METAX_C500_VERSIONS_JSON' : 'OPERATOR_ASCEND910B_VERSIONS_JSON'];
-  let value; try { value = JSON.parse(raw || 'null'); } catch { throw fail('ACCELERATOR_VERSION_POLICY_INVALID', 'Target version pins must be a JSON object.'); }
-  const required = id === 'local-metax-c500' ? ['python', 'torch', 'maca', 'driver'] : ['python', 'torch', 'torch_npu', 'cann', 'driver'];
+  const { setting, required, optional } = versionPolicies[id];
+  let value;
+  try { value = JSON.parse(environment[setting] || 'null'); } catch { throw fail('ACCELERATOR_VERSION_POLICY_INVALID', 'Target version pins must be a JSON object.'); }
   if (!value || typeof value !== 'object' || Array.isArray(value) || required.some(key => typeof value[key] !== 'string' || !value[key].trim())
-    || Object.keys(value).some(key => ![...required, 'compiler', 'triton'].includes(key))) throw fail('ACCELERATOR_VERSION_POLICY_REQUIRED', 'Pin the actual target image versions before device qualification.', { backendId: id, required });
+    || Object.keys(value).some(key => !required.includes(key) && !optional.includes(key))) throw fail('ACCELERATOR_VERSION_POLICY_REQUIRED', 'Pin the actual target image versions before device qualification.', { backendId: id, required });
   return value;
 };
 export const probeAcceleratorRuntime = async ({ backendId, rootDir, python = resolvePythonExecutable({ rootDir }), probeDevice = false,
@@ -32,7 +40,7 @@ export const probeAcceleratorRuntime = async ({ backendId, rootDir, python = res
   let args;
   if (!probeDevice) {
     // -I metadata inspection never imports torch or initializes an accelerator.
-    const script = "import json,platform,importlib.metadata as m,shutil\np={}\nfor n in ('torch','torch-npu','triton','ninja','flash-attn','flashinfer-python','liger-kernel','nvidia-cutlass','nvidia-cutlass-dsl','triton-ascend'):\n try: p[n]=m.version(n)\n except m.PackageNotFoundError: p[n]=None\nprint(json.dumps({'status':'metadata_only','platform':platform.system(),'machine':platform.machine(),'pythonVersion':platform.python_version(),'packages':p,'tools':{n:shutil.which(n) for n in ('mx-smi','npu-smi','c++','bisheng')},'deviceProbed':False,'liveHardware':False,'publishable':False}))";
+    const script = "import json,platform,importlib.metadata as m,shutil\np={}\nfor n in ('torch','torch-npu','torch-musa','triton','ninja','flash-attn','flashinfer-python','liger-kernel','nvidia-cutlass','nvidia-cutlass-dsl','triton-ascend'):\n try: p[n]=m.version(n)\n except m.PackageNotFoundError: p[n]=None\nprint(json.dumps({'status':'metadata_only','platform':platform.system(),'machine':platform.machine(),'pythonVersion':platform.python_version(),'packages':p,'tools':{n:shutil.which(n) for n in ('mx-smi','npu-smi','mthreads-gmi','c++','bisheng')},'deviceProbed':False,'liveHardware':False,'publishable':False}))";
     args = ['-I', '-B', '-c', script];
   } else {
     if (environment.OPERATOR_HARDWARE_DISABLED === '1') throw fail('ACCELERATOR_HARDWARE_DISABLED', 'Hardware is disabled; no device probe is started.');
@@ -66,17 +74,29 @@ export const probeAcceleratorRuntime = async ({ backendId, rootDir, python = res
   boundedAcceleratorProbeTimeoutMs({ timeoutMs: configuredTimeoutMs, signal, deadline });
   let report; try { report = JSON.parse(String(result.stdout || '').trim()); } catch { throw fail('ACCELERATOR_PROBE_INVALID', 'Target probe returned invalid JSON.'); }
   if (!probeDevice) {
-    const required = backendId === 'local-metax-c500' ? ['torch'] : ['torch', 'torch-npu'];
+    const required = versionPolicies[backendId].packages;
     const missingDependencies = required.filter(name => !report.packages?.[name]);
     return { ...report, backendId, status: report.platform !== 'Linux' || missingDependencies.length ? 'blocked' : 'metadata_only', missingDependencies, ready: false, deviceProbed: false, liveHardware: false, publishable: false };
   }
   const observed = backendId === 'local-metax-c500' ? report.observed : report.targetProbe;
-  const valid = backendId === 'local-metax-c500' ? report.status === 'ready' && observed?.vendor === 'metax' && /\bC500\b/i.test(observed.deviceName || '')
-    && observed.timer?.validated === true : report.status === 'device_probed' && report.deviceProbed === true && report.liveHardware === true && /Ascend\s*910B/i.test(observed?.deviceName || '');
+  let valid, versions;
+  if (backendId === 'local-metax-c500') {
+    valid = report.status === 'ready' && observed?.vendor === 'metax' && /\bC500\b/i.test(observed.deviceName || '') && observed.timer?.validated === true;
+    versions = observed?.versions;
+  } else if (backendId === 'local-musa') {
+    valid = report.status === 'ready' && report.ready === true && report.deviceProbed === true && report.liveHardware === true
+      && report.publishable === false && observed?.vendor === backend.vendor && observed.deviceName === backend.hardware
+      && Number.isSafeInteger(observed.deviceIndex) && observed.deviceIndex >= 0 && observed.timer === 'musa-event';
+    versions = { python: observed?.pythonVersion, torch: observed?.torchVersion, torch_musa: observed?.torchMusaVersion,
+      musa: observed?.musaVersion, driver: observed?.driverVersion };
+  } else {
+    valid = report.status === 'device_probed' && report.deviceProbed === true && report.liveHardware === true
+      && /Ascend\s*910B/i.test(observed?.deviceName || '');
+    versions = { python: report.pythonVersion, torch: observed?.torchVersion, torch_npu: observed?.torchNpuVersion,
+      cann: observed?.versions?.cann, driver: observed?.driverVersion, compiler: observed?.versions?.compiler ?? null };
+  }
   if (!valid) throw fail('ACCELERATOR_DEVICE_UNQUALIFIED', 'The exact target device/API was not observed.', { backendId, report });
   const policy = pins(backendId, environment);
-  const versions = backendId === 'local-metax-c500' ? observed.versions : { python: report.pythonVersion, torch: observed.torchVersion,
-    torch_npu: observed.torchNpuVersion, cann: observed.versions?.cann, driver: observed.driverVersion, compiler: observed.versions?.compiler ?? null };
   for (const [key, expected] of Object.entries(policy)) if (versions?.[key] !== expected) throw fail('ACCELERATOR_VERSION_MISMATCH', 'Observed target version differs from its configured pin.', { backendId, key, expected, actual: versions?.[key] ?? null });
   const capabilities = { backendId, target: backend.target, observed, versions, python, runnerDigest: byteDigest(await readFile(runner)),
     engineDigest: byteDigest(await readFile(path.join(rootDir, 'tools', 'local-c500-runner.py'))), publishable: false,
@@ -86,7 +106,7 @@ export const probeAcceleratorRuntime = async ({ backendId, rootDir, python = res
     return { backendId, status: 'device_qualified', ready: true, deviceProbed: true, liveHardware: true, publishable: false, ...qualified };
   }
   return { backendId, status: 'device_qualified', ready: true, deviceProbed: true, liveHardware: true, publishable: false, capabilities,
-    environment: { id: backend.id, digest: digest(capabilities), target: backend.target, isolation: capabilities.isolation, policy: capabilities.policy } };
+    environment: { id: backend.packagePort.environmentId, digest: digest(capabilities), target: backend.target, isolation: capabilities.isolation, policy: capabilities.policy } };
 };
 export const createAcceleratorEnvironmentResolver = ({ backendId, probeOptions = {}, probe = probeAcceleratorRuntime, cacheTtlMs = 30000, beforeProbe, fingerprintQualificationInputs } = {}) => {
   const backend = findAcceleratorBackend(backendId);

@@ -24,10 +24,23 @@ const rootDir=process.cwd();
 const policies={
   'local-metax-c500':{python:'3.11',torch:'vendor.metax',maca:'1',driver:'2'},
   'local-ascend910b':{python:'3.11',torch:'2',torch_npu:'2',cann:'8',driver:'9'},
+  'local-musa':{python:'3.10.12',torch:'2.9.0',torch_musa:'2.9.0',musa:'4.3.5',driver:'3.3.5-server'},
 };
-const config=id=>({OPERATOR_ALLOW_SHARED_ACCELERATOR:'1',[id==='local-metax-c500'?'OPERATOR_METAX_C500_VERSIONS_JSON':'OPERATOR_ASCEND910B_VERSIONS_JSON']:JSON.stringify(policies[id])});
-const report=id=>id==='local-metax-c500'?{status:'ready',observed:{vendor:'metax',deviceName:'MetaX C500',versions:policies[id],timer:{validated:true,kind:'maca-torch-event'},pythonExecutable:'/cpu-test/python',mxSmiExecutable:'/cpu-test/mx-smi'}}
-  :{status:'device_probed',deviceProbed:true,liveHardware:true,pythonVersion:'3.11',targetProbe:{deviceName:'Ascend910B',torchVersion:'2',torchNpuVersion:'2',driverVersion:'9',versions:{cann:'8'}}};
+const versionSettings = {
+  'local-metax-c500': 'OPERATOR_METAX_C500_VERSIONS_JSON',
+  'local-ascend910b': 'OPERATOR_ASCEND910B_VERSIONS_JSON',
+  'local-musa': 'OPERATOR_MUSA_VERSIONS_JSON',
+};
+const config = id => ({ OPERATOR_ALLOW_SHARED_ACCELERATOR:'1', [versionSettings[id]]:JSON.stringify(policies[id]) });
+const report = id => {
+  if (id === 'local-metax-c500') return {status:'ready',observed:{vendor:'metax',deviceName:'MetaX C500',versions:policies[id],timer:{validated:true,kind:'maca-torch-event'},pythonExecutable:'/cpu-test/python',mxSmiExecutable:'/cpu-test/mx-smi'}};
+  if (id === 'local-musa') return {
+    status: 'ready', ready: true, deviceProbed: true, liveHardware: true, publishable: false,
+    targetProbe: { vendor: 'moore-threads', deviceName: 'MTT S4000', deviceIndex: 0, timer: 'musa-event',
+      pythonVersion: '3.10.12', torchVersion: '2.9.0', torchMusaVersion: '2.9.0', musaVersion: '4.3.5', driverVersion: '3.3.5-server' },
+  };
+  return {status:'device_probed',deviceProbed:true,liveHardware:true,pythonVersion:'3.11',targetProbe:{deviceName:'Ascend910B',torchVersion:'2',torchNpuVersion:'2',driverVersion:'9',versions:{cann:'8'}}};
+};
 const rejects=(fn,code)=>assert.rejects(fn,error=>error.code===code);
 test('implemented adapters stay machine-unverified and non-publishable',()=>{
   for(const id of Object.keys(policies)){const backend=findAcceleratorBackend(id),entry=targetCapabilityAvailability(id);
@@ -56,13 +69,29 @@ test('exact target plus version pins bind a distinct environment; foreign device
   for(const id of Object.keys(policies)){
     const common={backendId:id,rootDir,probeDevice:true,environment:config(id)};
     const result=await probeAcceleratorRuntime({...common,run:async()=>({stdout:JSON.stringify(report(id))})});
-    assert.equal(result.ready,true);assert.deepEqual(result.environment.target,findAcceleratorBackend(id).target);
+    const descriptor = findAcceleratorBackend(id);
+    assert.equal(result.ready, true);
+    assert.equal(result.environment.id, descriptor.packagePort.environmentId);
+    assert.deepEqual(result.environment.target, descriptor.target);
     assert.equal(result.publishable,false);
     const wrong=report(id);(wrong.observed||wrong.targetProbe).deviceName='NVIDIA';
     await rejects(()=>probeAcceleratorRuntime({...common,run:async()=>({stdout:JSON.stringify(wrong)})}),'ACCELERATOR_DEVICE_UNQUALIFIED');
     const mismatch=report(id);if(mismatch.observed)mismatch.observed.versions={...mismatch.observed.versions,driver:'wrong'};else mismatch.targetProbe.driverVersion='wrong';
     await rejects(()=>probeAcceleratorRuntime({...common,run:async()=>({stdout:JSON.stringify(mismatch)})}),'ACCELERATOR_VERSION_MISMATCH');
   }
+});
+test('MUSA development evidence requires the original device and MUSA Event identity', () => {
+  const environment = {
+    runtime: 'musa-runner/v1', source: 'local-musa', service: 'python-local-musa', hardware: 'MTT S4000',
+    executionMode: 'gpu', liveHardware: true, publishable: false, targetProbe: report('local-musa').targetProbe,
+  };
+  assert.equal(isDevelopmentAcceleratorCoreEvidence(environment), true);
+  assert.deepEqual(extractEnvironmentTarget(environment, { status: 'completed' }).hardware, ['mtt s4000']);
+  assert.equal(hasPublicationRestriction({ ...environment, publishable: true }), true);
+  const wrongTimer = { ...environment, targetProbe: { ...environment.targetProbe, timer: 'host-clock' } };
+  assert.equal(isDevelopmentAcceleratorCoreEvidence(wrongTimer), false);
+  assert.equal(extractEnvironmentTarget(wrongTimer, { status: 'completed' }), null);
+  assert.equal(isDevelopmentAcceleratorCoreEvidence({ ...environment, simulated: true }), false);
 });
 test('failed resolver refresh removes previous environment; never substitutes another id',async()=>{
   let calls=0,broken=false;
@@ -73,7 +102,7 @@ test('failed resolver refresh removes previous environment; never substitutes an
   broken=true;await rejects(()=>resolver.resolve('metax-c500',{refresh:true}),'OFFLINE');
   await rejects(()=>resolver.resolve('metax-c500'),'OFFLINE');assert.equal(calls,3);
 });
-test('Mission intake selects C500/910B exactly and rejects foreign languages; legacy remains C550',()=>{
+test('Mission intake selects the configured target exactly and rejects foreign languages; legacy remains C550',()=>{
   for(const id of Object.keys(policies)){const b=findAcceleratorBackend(id);const spec={hardware:[b.hardware],implementation:{language:'pytorch-python'}};
     assert.equal(assertMissionExecutor(spec,{kind:id}),spec);
     assert.throws(()=>assertMissionExecutor({...spec,hardware:['C550']},{kind:id}),e=>e.code==='MISSION_TARGET_BACKEND_MISMATCH');
@@ -96,7 +125,7 @@ const fakeValidator=(_,args,options,callback)=>{
   queueMicrotask(()=>{callback(null,'','');child.emit('close',0,null);});
   return child;
 };
-test('same store/admission/test-tool contract runs both adapters; package byte drift stops submission',async t=>{
+test('same store/admission/test-tool contract runs dedicated adapters; package byte drift stops submission',async t=>{
   const root=await mkdtemp(path.resolve('.tmp-accelerator-package-'));t.after(()=>rm(root,{recursive:true,force:true}));
   const h=contentDigest('binding');
   for(const id of Object.keys(policies)){
@@ -192,8 +221,16 @@ test('dedicated local core results reach the unchanged Gate and stay nonpublisha
   // Pure protocol fixtures with synthetic measurements; no hardware observation occurred.
   for(const id of Object.keys(policies)){
     const descriptor=findAcceleratorBackend(id),hardware=descriptor.hardware;
-    const environment=id==='local-metax-c500'?{source:'metax-c500',service:'python-metax-c500',hardware,liveHardware:true,publishable:false,targetProbe:report(id).observed}
-      :{source:id,service:'ascend910b-adapter',hardware,executionMode:'npu',liveHardware:true,publishable:false,targetProbe:{...report(id).targetProbe,tool:'torch_npu.npu'}};
+    const environment = { source: id, hardware, liveHardware: true, publishable: false };
+    if (id === 'local-metax-c500') {
+      Object.assign(environment, { source: 'metax-c500', service: 'python-metax-c500', targetProbe: report(id).observed });
+    } else if (id === 'local-musa') {
+      Object.assign(environment, { service: 'python-local-musa', runtime: descriptor.runtime,
+        executionMode: descriptor.executionMode, targetProbe: report(id).targetProbe });
+    } else {
+      Object.assign(environment, { service: 'ascend910b-adapter', executionMode: descriptor.executionMode,
+        targetProbe: { ...report(id).targetProbe, tool: 'torch_npu.npu' } });
+    }
     const state={activeMissionId:'m1',appliedCandidateId:'c1',missions:[{id:'m1',hardware:[hardware],metric:'latency p50',goal:'latency < 45 us',objective:{mode:'threshold',targetLatencyUs:45},baseline:{required:false}}],candidateEvaluations:[{id:'c1',patchDigest:'fixture'}],benchmark:{candidate:{id:'c1',digest:'fixture'},matrix:{correctnessCases:24}},baseline:{required:false},testMatrix:{correctnessCases:24}};
     const result={environment,benchmark:[{environment:hardware,value:40,unit:'us',correctness:completeCorrectness(24)}]};
     assert.equal(isDevelopmentAcceleratorCoreEvidence(environment),true);const gate=evaluateAcceptGate(state,result);

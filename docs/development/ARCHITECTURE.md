@@ -51,7 +51,7 @@ The current development and acceptance execution backend is the local shared NVI
 or the hardware-free CPU E2E runner. Shared-GPU runs perform real correctness and benchmark
 measurement on the local development host, so they are usable for local development
 measurement; they are **nonpublishable live development evidence** (`publishable=false`).
-A real source does not grant publication authority. The dedicated MACA C500 and Ascend910B adapters use the same execution-package,
+A real source does not grant publication authority. The dedicated MACA C500, Ascend910B and MTT S4000 adapters use the same execution-package,
 local supervisor and serialized queue ports. They remain machine-unverified and
 nonpublishable until explicit target qualification. `C550` local runners remain
 retained compatibility/historical adapters; their state and evidence keep their original

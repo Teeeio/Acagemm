@@ -109,7 +109,7 @@ export const createExperimentBrief = ({ result = null, error = null } = {}) => {
 
 // 后端/来源名不是硬件目标。真实执行目标只能来自驱动探测结果，绝不从 backend
 // 字符串、设备型号或当前宿主环境反推；纯字符串无法证明执行真的探测过目标。
-const BACKEND_TARGET_NAMES = new Set(['local-shared-gpu', 'local-c500', 'local-c550', 'local-metax-c500', 'local-ascend910b']);
+const BACKEND_TARGET_NAMES = new Set(['local-shared-gpu', 'local-c500', 'local-c550', 'local-metax-c500', 'local-ascend910b', 'local-musa']);
 export const isBackendTargetName = (value) => typeof value === 'string' && BACKEND_TARGET_NAMES.has(value.trim().toLowerCase());
 
 // Pure identity check for the API value actually reported by the protected probe.
@@ -167,7 +167,7 @@ const normalizeTargetValues = (value) => {
 export const extractEnvironmentTarget = (environment, { status } = {}) => {
   if (!environment || typeof environment !== 'object' || Array.isArray(environment)) return null;
   const developmentNamespace = [environment.source, environment.service].some(value =>
-    ['metax-c500', 'local-metax-c500', 'python-metax-c500', 'local-ascend910b', 'ascend910b-adapter'].includes(typeof value === 'string' ? value.trim().toLowerCase() : ''));
+    ['metax-c500', 'local-metax-c500', 'python-metax-c500', 'local-ascend910b', 'ascend910b-adapter', 'local-musa', 'python-local-musa'].includes(typeof value === 'string' ? value.trim().toLowerCase() : ''));
   if (developmentNamespace && !isDevelopmentAcceleratorCoreEvidence(environment)) return null;
   const metaxNamespace = [environment.source, environment.service].some(value =>
     ['metax-c500', 'local-metax-c500', 'python-metax-c500'].includes(typeof value === 'string' ? value.trim().toLowerCase() : ''));

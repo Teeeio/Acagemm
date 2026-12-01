@@ -59,7 +59,8 @@ const hasAdmittedExecutionBoundary = (environment, target) => {
     && environment?.policy?.allowSharedHostAccelerator === true && environment?.policy?.publishable === false
     && environment?.policy?.packageBoundary === 'adapter-enforced'
     && ((environment?.id === 'local-metax-c500' && target?.platform === 'metax-maca' && target?.device === 'gpu')
-      || (environment?.id === 'local-ascend910b' && target?.platform === 'ascend-cann' && target?.device === 'npu'));
+      || (environment?.id === 'local-ascend910b' && target?.platform === 'ascend-cann' && target?.device === 'npu')
+      || (environment?.id === 'musa-mtt' && target?.platform === 'musa-mtt' && target?.device === 'gpu'));
   return kind === 'shared-host-gpu'
     && environment?.isolation?.enforced === false
     && environment?.policy?.allowSharedHostGpu === true

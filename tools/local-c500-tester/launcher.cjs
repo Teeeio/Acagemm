@@ -32,7 +32,7 @@ if (backendArgumentIndex !== -1) {
   consumedArgumentIndexes.add(backendArgumentIndex);
   if (!extraArgs[backendArgumentIndex].startsWith('--backend=')) consumedArgumentIndexes.add(backendArgumentIndex + 1);
 }
-const knownTestBackends = new Set(['local-c500', 'local-shared-gpu', 'local-metax-c500', 'local-ascend910b']);
+const knownTestBackends = new Set(['local-c500', 'local-shared-gpu', 'local-metax-c500', 'local-ascend910b', 'local-musa']);
 const requestedBackend = backendArgument || process.env.OPERATOR_TEST_BACKEND || 'local-c500';
 if (!knownTestBackends.has(requestedBackend)) {
   console.error('Unknown --backend "' + requestedBackend + '". Known backends: ' + Array.from(knownTestBackends).join(', ') + '.');
@@ -142,9 +142,9 @@ function installDependencies(nodeExecutable, environment) {
 }
 
 const currentMajor = Number(String(process.versions.node || '0').split('.')[0]);
-if (['local-metax-c500', 'local-ascend910b'].includes(requestedBackend)) {
+if (['local-metax-c500', 'local-ascend910b', 'local-musa'].includes(requestedBackend)) {
   if (currentMajor < 20 || !dependenciesReady()) {
-    console.error('C500/Ascend910B requires preprovisioned Node 20+ and platform-native locked dependencies. No automatic installation or archive fallback is performed.');
+    console.error('Dedicated accelerator backends require preprovisioned Node 20+ and platform-native locked dependencies. No automatic installation or archive fallback is performed.');
     process.exit(1);
   }
   runNode(process.execPath);

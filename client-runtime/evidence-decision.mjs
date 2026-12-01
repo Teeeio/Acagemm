@@ -886,6 +886,12 @@ export const isDevelopmentAcceleratorCoreEvidence = (environment = {}) => {
     return probe.vendor === 'metax' && /\bC500\b/i.test(probe.deviceName || '') && probe.timer?.validated === true
       && typeof probe.versions?.driver === 'string' && Boolean(probe.versions.driver.trim());
   }
+  if (env.source === 'local-musa' && env.service === 'python-local-musa' && env.hardware === 'MTT S4000') {
+    return env.runtime === 'musa-runner/v1' && env.executionMode === 'gpu' && probe.vendor === 'moore-threads'
+      && probe.deviceName === 'MTT S4000' && probe.timer === 'musa-event'
+      && Number.isSafeInteger(probe.deviceIndex) && probe.deviceIndex >= 0
+      && typeof probe.driverVersion === 'string' && Boolean(probe.driverVersion.trim());
+  }
   return env.source === 'local-ascend910b' && env.service === 'ascend910b-adapter' && env.hardware === 'Ascend910B'
     && env.executionMode === 'npu' && probe.tool === 'torch_npu.npu' && /Ascend\s*910B/i.test(probe.deviceName || '')
     && typeof probe.driverVersion === 'string' && Boolean(probe.driverVersion.trim());
@@ -936,7 +942,7 @@ export const hasPublicationRestriction = (environment = {}) => {
     || token === 'dev'
     || token.startsWith('dev-')
     || token.endsWith('-development'));
-  return tokens.some(token => ['metax-c500', 'local-metax-c500', 'python-metax-c500', 'local-ascend910b', 'ascend910b-adapter'].includes(token))
+  return tokens.some(token => ['metax-c500', 'local-metax-c500', 'python-metax-c500', 'local-ascend910b', 'ascend910b-adapter', 'local-musa', 'python-local-musa'].includes(token))
     || env.publishable === false
     || env.development === true
     || env.sharedHost === true

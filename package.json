@@ -313,6 +313,8 @@
     "preflight:ascend910b": "node scripts/preflight-accelerator.mjs local-ascend910b",
     "tester:metax-c500": "node tools/local-c500-tester/launcher.cjs --backend local-metax-c500",
     "tester:ascend910b": "node tools/local-c500-tester/launcher.cjs --backend local-ascend910b",
+    "preflight:musa": "node scripts/preflight-accelerator.mjs local-musa",
+    "tester:musa": "node tools/local-c500-tester/launcher.cjs --backend local-musa",
     "tester:c550:legacy": "node tools/local-c500-tester/launcher.cjs --backend local-c500",
     "test:accelerator-production-api": "node --test tests/accelerator-production-api-test.mjs",
     "test:candidate-history": "node tests/candidate-history-test.mjs",

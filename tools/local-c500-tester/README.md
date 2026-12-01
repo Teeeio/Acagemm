@@ -932,3 +932,12 @@ publication authority and changes no stored historical evidence.
 
 
 Mission 的既有经验详情显示可信反馈回执中的召回、注入、计划、源码映射和结果状态，先核对原观察与当前反馈完整身份。源码映射和引用次数均不表示因果效果；缺失或跨任务身份不展示反馈正文。此视图不重新检索、写注释或启动分析工具。
+
+## Moore Threads MTT S4000
+
+On Linux, start with `npm run tester:musa` after provisioning Node 20+ and the
+locked dependencies. Select **摩尔线程 MTT S4000 · MUSA** and **PyTorch**.
+Set the Python executable and exact image pins as documented in the
+[MUSA runner contract](../musa/README.md), then use
+`npm run preflight:musa -- --probe-device` to verify the card, stack and Event timing.
+Results from this backend are real development measurements with publication restricted.

@@ -1,0 +1,192 @@
+{
+  "schemaVersion": "operator-studio.generic-mission/v1",
+  "title": "MTT S4000 affine_relu 两轮验收",
+  "goal": "优化 MTT S4000 上 FP32 affine_relu 的 latency p50。每轮只修改 run.py 中的实现。首轮可移除冗余 clone，第二轮根据真实反馈尝试另一种实现。保持完整正确性与输入不变性。",
+  "hardware": [
+    "MTT S4000"
+  ],
+  "metric": "latency p50",
+  "implementation": {
+    "language": "pytorch-python",
+    "entrypoints": [
+      "run"
+    ],
+    "allowedFiles": [
+      "run.py"
+    ]
+  },
+  "operatorProfile": {
+    "operator": "affine_relu",
+    "version": "generic-v1"
+  },
+  "sourceFiles": [
+    {
+      "path": "run.py",
+      "role": "entrypoint"
+    }
+  ],
+  "baselineFile": "oracle.py",
+  "semanticDraft": {
+    "inputs": [
+      {
+        "name": "x",
+        "dtype": "float32",
+        "shape": [
+          "M",
+          "N"
+        ],
+        "layout": "contiguous"
+      },
+      {
+        "name": "y",
+        "dtype": "float32",
+        "shape": [
+          "M",
+          "N"
+        ],
+        "layout": "contiguous"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "output",
+        "dtype": "float32",
+        "shape": [
+          "M",
+          "N"
+        ],
+        "layout": "contiguous"
+      }
+    ],
+    "math": {
+      "formula": "output = max(0, 1.25*x + 0.75*y - 0.125), elementwise."
+    },
+    "invariants": "Inputs are contiguous FP32 tensors of equal shape. Do not mutate either input. Output is a contiguous FP32 tensor of the same shape.",
+    "edgeCases": {
+      "behavior": "Negative pre-activation maps to zero. Odd widths and singleton tensors use identical semantics."
+    }
+  },
+  "testMatrix": {
+    "environments": [
+      "MTT S4000"
+    ],
+    "stages": [
+      "Correctness",
+      "Full Benchmark"
+    ],
+    "testSpec": {
+      "schemaVersion": "operator-studio.test-spec/v1",
+      "generation": {
+        "deterministic": true,
+        "seed": 1
+      },
+      "correctness": {
+        "requestedCases": 4,
+        "requiredCategories": [
+          "minimal",
+          "representative",
+          "boundary",
+          "ragged"
+        ],
+        "atol": 0.00001,
+        "rtol": 0.00001,
+        "requireNamedCases": true,
+        "tensors": {
+          "inputs": [
+            {
+              "name": "x",
+              "dtype": "float32",
+              "shape": [
+                "M",
+                "N"
+              ],
+              "layout": "contiguous"
+            },
+            {
+              "name": "y",
+              "dtype": "float32",
+              "shape": [
+                "M",
+                "N"
+              ],
+              "layout": "contiguous"
+            }
+          ],
+          "outputs": [
+            {
+              "name": "output",
+              "dtype": "float32",
+              "shape": [
+                "M",
+                "N"
+              ],
+              "layout": "contiguous"
+            }
+          ]
+        }
+      },
+      "benchmark": {
+        "requiredProfiles": [
+          "primary",
+          "small"
+        ],
+        "primaryProfile": "primary",
+        "warmup": 3,
+        "repeats": 10,
+        "stabilityPolicy": "advisory-v1",
+        "shapes": [
+          {
+            "name": "primary",
+            "dims": {
+              "M": 32,
+              "N": 256
+            },
+            "inputShapes": {
+              "x": [
+                32,
+                256
+              ],
+              "y": [
+                32,
+                256
+              ]
+            }
+          },
+          {
+            "name": "small",
+            "dims": {
+              "M": 2,
+              "N": 32
+            },
+            "inputShapes": {
+              "x": [
+                2,
+                32
+              ],
+              "y": [
+                2,
+                32
+              ]
+            }
+          }
+        ]
+      }
+    }
+  },
+  "iterationPolicy": {
+    "kind": "agent-directed-v1",
+    "scheduling": "sync",
+    "maxInFlight": 1
+  },
+  "testScenario": {
+    "id": "generic-operator-v1",
+    "fixedRounds": 2
+  },
+  "objective": {
+    "mode": "maximize",
+    "metric": "latency p50",
+    "direction": "minimize"
+  },
+  "missionBudgetMs": 480000,
+  "start": false
+}

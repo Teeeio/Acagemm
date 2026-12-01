@@ -66,7 +66,7 @@ const tensorList = (value, field) => formList(value, field, ';').map((entry) => 
   return { name: match[1], dtype: match[2], shape, layout: match[4].trim() };
 });
 
-const FORM_TARGETS = ['nvidia-gpu', 'C500', 'Ascend910B', 'C550', 'ascend-npu'];
+const FORM_TARGETS = ['nvidia-gpu', 'C500', 'Ascend910B', 'C550', 'ascend-npu', 'MTT S4000'];
 
 // Per-dtype tolerance typed as "atol/rtol", or one number used for both. A blank
 // dtype keeps the base atol/rtol; only dtypes of the declared tensors are frozen.

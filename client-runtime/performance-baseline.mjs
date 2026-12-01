@@ -99,6 +99,7 @@ const targets = new Map([
   ['local-shared-gpu', 'nvidia-cuda'], ['nvidia-cuda', 'nvidia-cuda'],
   ['local-metax-c500', 'metax-maca'], ['metax-maca', 'metax-maca'],
   ['local-ascend910b', 'ascend-cann'], ['ascend-cann', 'ascend-cann'],
+  ['local-musa', 'musa-mtt'], ['musa-mtt', 'musa-mtt'],
   ['cpu', 'cpu'], ['local-cpu-e2e', 'cpu'],
 ]);
 const hardwareTarget = value => {
