@@ -18,14 +18,14 @@ export LOCAL_C500_TESTER_HOME="$attempt/runtime-home"
 export LOCAL_C500_API_PORT=4275
 ```
 
-**固定候选短测。** 使用本机 Claude Code CLI 与回环上的脚本响应。无需模型账户和 API 密钥。首轮读取源后移除多余的 clone。第二轮先读取首轮冻结反馈，再提交使用 scaled-add 的不同源码。测试、计时和反馈走真实的 MUSA 生产路径。样例检验工具调用和证据绑定，模型生成或优化能力须另行实测。
+**固定候选短测。** 使用本机 Claude Code CLI 与回环上的脚本响应。无需模型账户和 API 密钥。首轮读取源后移除多余的 clone。第二轮先读取首轮冻结反馈，再提交使用 scaled-add 的不同源码。测试、计时和反馈走真实的 MUSA 生产路径。样例用 Claude Code 原生 Read、Write 和产品的 submit_candidate 记录两次真实源码提交。验证脚本核对提交回执与第二轮冻结的首轮反馈。模型生成或优化能力须另行实测。
 
 ```bash
 node manual-examples/musa-s4000/fixture.mjs "$attempt/lean.json"
 node manual-examples/musa-s4000/verify-run.mjs "$attempt/evidence"
 ```
 
-**使用自己的模型。** 用自己的本机 Claude Code 登录，或在当前会话配置已授权的 Anthropic 兼容服务。新建一次独立的 attempt，重新运行准备步骤。账户由组员自己配置。
+**使用自己的模型。** 用自己的本机 Claude Code 登录，或在当前会话配置已授权的 Anthropic 兼容服务。新建一次独立的 attempt，重新运行准备步骤。账户由组员自己配置。保留本次 runtime-home，验证脚本会从中读取第二轮冻结的反馈。
 
 ```bash
 export OPERATOR_RUNTIME_MODE=claude-code
