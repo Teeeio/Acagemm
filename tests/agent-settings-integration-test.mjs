@@ -8,7 +8,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 // Exercise the real TUI client -> HTTP Runtime -> disk path in fresh processes.
-// Missing absolute executables and a blank product Home make this a software
+// A blank product Home and metadata-only fixture entry make this a software
 // configuration check; it does not execute a model, an operator or a GPU probe.
 const initialSettings = {
   mode: 'claude-code', claudeModel: 'env-claude-default',
@@ -190,7 +190,8 @@ const runChild = async (phase, home, port) => {
       OPERATOR_LOCAL_C500_SIMULATION: '0', OPERATOR_SIMULATION: '0', OPERATOR_LOCAL_C500_MOCK: '0',
       ...(phase === 'attach-only' ? { OPERATOR_RUNTIME_CONNECTION_MODE: 'attach-only' } : {}),
       CLAUDE_COMMAND: path.join(home, 'missing-claude-command'),
-      CODEX_COMMAND: path.join(home, 'missing-codex-command'),
+      // Discovery checks this existing executable without starting it.
+      CODEX_COMMAND: process.execPath,
       OPERATOR_GPU_PYTHON: path.join(home, 'missing-python-command'),
       OPERATOR_GPU_NVIDIA_SMI: path.join(home, 'missing-nvidia-smi-command'),
       OPERATOR_GPU_NVCC: path.join(home, 'missing-nvcc-command'),
