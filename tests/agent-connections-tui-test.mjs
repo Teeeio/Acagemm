@@ -78,7 +78,7 @@ process.env.OPERATOR_TUI_REFRESH_MS = '1000';
 const app = makeUi(React.createElement(App, { services }));
 try {
   await delay(90);
-  assert.match(app.frame(), /\[S\] 模型与服务/);
+  assert.match(app.frame(), /\[S\] 设置/, 'compact home keeps the settings shortcut visible');
   await app.press('s');
   assert.match(app.frame(), /模型与服务/);
   assert.match(app.frame(), /› DeepSeek/, 'first-time selection defaults to DeepSeek');

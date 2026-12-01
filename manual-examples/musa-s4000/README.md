@@ -2,6 +2,17 @@
 
 用 Acagemm 的 Production API、Mission、串行队列和 Accept Gate 在 MTT S4000 上测试 FP32 affine_relu。样例的目标是验证两轮闭环，可读到每个候选的正确性、测量与反馈。延迟由该机实测，能否加速以回执为准。
 
+## 模力方舟镜像
+
+平台选择器中的镜像为 `TileLang 0.1.8 / Python 3.10 / MUSA 4.3.5`。
+本次实机准入读取到 Python 3.10.12、PyTorch 2.9.0、Torch MUSA
+2.9.0+8432052、MUSA 工具包 4.3.6 和驱动 3.3.5-server。相同镜像启动后可用
+以下设置跑设备准入。使用其他镜像时，填入该实例的实测版本。
+
+```bash
+export OPERATOR_MUSA_VERSIONS_JSON='{"python":"3.10.12","torch":"2.9.0","torch_musa":"2.9.0+8432052","musa":"4.3.6","driver":"3.3.5-server"}'
+```
+
 ## 运行
 
 在有 Node.js 20+、npm、Git、Claude Code 和可用 PyTorch/MUSA 的 Linux S4000 容器中，从仓库根执行。先按 [MUSA Runner 环境说明](../../tools/musa/README.md) 选中该机的 Python 和精确版本配置。运行时状态和证据写入新目录。

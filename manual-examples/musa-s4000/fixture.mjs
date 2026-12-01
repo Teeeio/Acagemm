@@ -53,6 +53,9 @@ function respond(response, data, id, block) {
   emit('message_stop', {}); response.end();
 }
 
+// Claude Code appends a system reminder after the canonical MCP JSON line.
+const structuredReceipt = text => JSON.parse(text.trimStart().split(/\r?\n/u, 1)[0]);
+
 function candidateReply(data) {
   const messages = data.messages || [];
   const prompt = messages.filter(message => message.role === 'user').map(message => textContent(message.content))
@@ -75,7 +78,7 @@ function candidateReply(data) {
   };
   const contextText = result('context');
   if (contextText == null) return use('context', contextTool, { section: 'evidence' });
-  const context = JSON.parse(contextText);
+  const context = structuredReceipt(contextText);
   const index = context.value?.evidenceIndex;
   assert.equal(context.section, 'evidence');
   assert.equal(context.binding.runId, control.runId);
@@ -108,7 +111,7 @@ function candidateReply(data) {
   if (submitted == null) return use('submit', submitTool, { iterationPlan: {
     schemaVersion: 'operator-studio.agent-directed-candidate/v1', parent, hypothesis, testReason,
   } });
-  const { accepted, receipt } = JSON.parse(submitted);
+  const { accepted, receipt } = structuredReceipt(submitted);
   assert.equal(accepted, true);
   assert.equal(receipt.binding.runId, context.binding.runId);
   assert.equal(receipt.binding.contextDigest, context.binding.contextDigest);
