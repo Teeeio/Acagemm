@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { access, readFile, readdir } from 'node:fs/promises';
 import path from 'node:path';
+import vm from 'node:vm';
 import { fileURLToPath } from 'node:url';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -256,6 +257,30 @@ const snapshotReader = stateStore.split('export async function readState(')[1]?.
 assert.ok(snapshotReader, 'state-store must expose a dedicated snapshot reader');
 assert.doesNotMatch(snapshotReader, /ensureStorage\(|saveState\(|reconcileCommandJournal\(|refreshReference|runAutomaticAdoption\(/, 'snapshot reads cannot repair, recover, advance, or persist');
 assert.match(localServer, /const loadRuntimeState = \(\) => runtimeLifecycleService\.read\(\)/);
-assert.match(localServer, /runExclusive\(\(\) => advanceRuntimeState\(\)\)/, 'background advancement must use the explicit application entry');
+assert.match(localServer, /runRuntimeExclusive\('auto-tick', \(\) => advanceRuntimeState\(\)\)/, 'background advancement must use the one observed repository-lock entry');
+assert.match(localServer, /runRuntimeExclusive\('http-mutation', \(\) => handleApi\(request, response, url\)\)/, 'HTTP mutations must use the same repository-lock entry');
+const runtimeExclusiveSource = localServer.match(/const runRuntimeExclusive = \(label, operation\) => \{[\s\S]*?\r?\n\};/)?.[0];
+assert.ok(runtimeExclusiveSource, 'the observed repository-lock helper must remain identifiable');
+for (const runtimeTimingEnabled of [false, true]) {
+  let locked = false, locks = 0, operations = 0, timings = 0;
+  const result = {};
+  const actual = vm.runInNewContext(runtimeExclusiveSource + '\nrunRuntimeExclusive("contract-check", operation);', {
+    runtimeTimingEnabled, performance: { now: () => 0 },
+    stateRepository: { runExclusive(operation) {
+      locks++; locked = true;
+      try { return operation(); } finally { locked = false; }
+    } },
+    operation() { assert.equal(locked, true, 'neither timing mode may run the operation outside the repository lock'); operations++; return result; },
+    emitRuntimeTiming() { assert.equal(locked, true); },
+    timedRuntime(stage, input, operation) {
+      assert.equal(stage, 'writer.contract-check'); assert.equal(input, null);
+      assert.equal(locked, true); timings++; return operation();
+    },
+  });
+  assert.equal(actual, result);
+  assert.equal(locks, 1, 'both timing modes must acquire the original repository lock once');
+  assert.equal(operations, 1);
+  assert.equal(timings, runtimeTimingEnabled ? 1 : 0);
+}
 assert.doesNotMatch(localServer, /runtimeStateInFlight/, 'readers must not join an in-flight mutating operation');
 console.log('[module-boundary] production path, dependency direction, and local contracts passed');

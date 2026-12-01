@@ -886,6 +886,28 @@ export const hasDurableCollectedExperience = (collection) => {
   return recorded + existing > 0;
 };
 
+// Readiness from a fresh project Experience API read, never from prompt context,
+// collection counters or an arbitrary historical observation. The queue request
+// is the execution run identity (not the producing Agent's run id).
+export const hasDurableCandidateExperience = ({ experiences, task, missionId, projectId } = {}) => {
+  if (!isNonBlankText(missionId) || !isNonBlankText(projectId)
+    || !isRealGpuCompletedCandidate(task) || task.payload.missionId !== missionId) return false;
+  const candidate = task.payload.candidate;
+  const matches = (Array.isArray(experiences) ? experiences : []).filter((item) => item?.source === 'execution'
+    && item.projectId === projectId
+    && item.evidence?.missionId === missionId
+    && item.evidence?.candidateId === candidate.id
+    && hexDigest(item.evidence?.patchDigest) === hexDigest(candidate.digest)
+    && item.evidence?.runId === task.payload.requestId);
+  if (matches.length !== 1) return false;
+  const record = matches[0];
+  return isNonBlankText(record.id) && Number.isSafeInteger(record.version) && record.version > 0
+    && record.status === 'active' && record.verification?.status === 'observed'
+    && record.verification?.evidenceClass === 'hardware-observation'
+    && record.evidence?.executionMode === 'gpu' && record.evidence?.liveHardware === true
+    && record.evidence?.outcome === 'passed';
+};
+
 // The loop intent a confirmed Mission stop must have persisted. A proving stop
 // is exactly `stopped`: `paused`/`idle` by themselves are not a stopped intent.
 const STOPPED_LOOP_STATUSES = Object.freeze(['stopped']);

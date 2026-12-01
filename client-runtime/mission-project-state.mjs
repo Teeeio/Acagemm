@@ -1,20 +1,26 @@
-import { assertResourcesReleased } from './cancellation-contract.mjs';
+import { assertResourcesReleased, assertMissionExecutionNotRetired } from './cancellation-contract.mjs';
+import { isAgentDirectedIteration, normalizeIterationPolicy } from './agent-directed-iteration.mjs';
 import { randomUUID } from 'node:crypto';
 import path from 'node:path';
 import { addAuditEvent, appendRuntimeEvent } from './runtime-events.mjs';
 import { projectIdForRepository, projectNameForRepository } from './state-identifiers.mjs';
 import { normalizeMissionObjective } from './mission-objective.mjs';
+import { normalizeMissionTargetProfile } from './mission-target-profile.mjs';
 import { createDecisionReviewState, createBaselineRequirementState } from './evidence-state.mjs';
-import { MLA_OPTIMIZATION_TEST_GOAL } from './mission-intent.mjs';
-import { normalizeOperatorLanguage } from './operator-language.mjs';
+import { assertKnownOperatorLanguage, normalizeOperatorLanguage } from './operator-language.mjs';
 import { normalizeMissionTestMatrix } from './test-spec.mjs';
 import { emptyTokenUsage, normalizeTokenUsageLedger } from './token-usage.mjs';
-import { createSemanticSnapshot, normalizeSemanticSnapshot } from './semantic-snapshot.mjs';
+import { createSemanticSnapshot, normalizeSemanticSnapshot, semanticTestSpecDigest } from './semantic-snapshot.mjs';
+import { benchmarkComparisonFor, benchmarkDirectionFor, buildExpectedDiagnosticBinding } from './evidence-decision.mjs';
 import { knowledgeDrafts, candidateEvaluations, failureRecords, agentProfiles, capabilityRegistry } from './state-reference-data.mjs';
 import { normalizeMissionBudgetMs, createCurrentBestState, createResearchAgentState, createIterationStats, createIdleAgent } from './mission-state-shapes.mjs';
 import { createKnowledgeMaintenanceState, markCandidateAccepted, toPublishedKnowledgeAsset } from './knowledge-state.mjs';
-import { isInfrastructureTestFailure } from './operator-test-evidence.mjs';
+import { isInfrastructureTestFailure, isUnobservedTestFailure } from './operator-test-evidence.mjs';
 import { bindModelObservation } from './model-observation.mjs';
+import { enqueueTraceRecord, projectTraceRecords } from './iteration-trace.mjs';
+import { createExperimentIdentity, generationTimings, testTimings } from './generation-origin.mjs';
+import { buildRoundDiagnosticFacts } from './diagnostic-feedback.mjs';
+import { buildBoundIterationHistory } from './candidate-generation/history.mjs';
 
 // 轮次必需事实的快照版本。事实来自生产已观测状态，独立于经验库预算；缺失观测一律
 // 记 unknown/not_observed，绝不用当前（可能已前移）的预算或 Mission 声明补齐。
@@ -30,6 +36,63 @@ const factsFiles = (value) => {
   if (Array.isArray(value)) return value.map(factsText).filter(Boolean);
   if (typeof value === 'string') return value.split(',').map((file) => file.trim().replaceAll('\\', '/')).filter(Boolean);
   return [];
+};
+
+const measuredFact = (value) => typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : null;
+const roundBenchmarkFacts = (benchmark, baseline, mission, state) => {
+  const complete = ['complete', 'completed'].includes(benchmark?.status);
+  const rows = complete && Array.isArray(benchmark?.result?.benchmark)
+    ? benchmark.result.benchmark.filter(row => row && typeof row === 'object' && !Array.isArray(row)) : [];
+  const expectedBinding = buildExpectedDiagnosticBinding(state);
+  const observation = (state.candidateEvaluations || []).find(item => item.id === expectedBinding.candidateId)?.sourceObservation;
+  const source = observation?.binding?.candidateDigest === expectedBinding.candidateDigest
+    && observation?.binding?.sourceRunId === expectedBinding.sourceRunId ? observation.files?.find(file => file.path === 'run.py') : null;
+  const context = { expectedBinding, purpose: benchmark?.purpose, candidateSourceDigest: source?.sourceDigest,
+    expectedMatrix: benchmark?.matrix,
+    frozenTestSpecDigest: semanticTestSpecDigest(mission.semanticSnapshot?.testSpec),
+    semanticSnapshot: mission.semanticSnapshot, semanticBinding: benchmark?.semanticBinding,
+    actualSemanticBinding: benchmark?.result?.semanticBinding, measurementBinding: benchmark?.result?.measurementBinding,
+    runId: benchmark?.runId, executionPackage: benchmark?.executionPackage, actualExecutionPackage: benchmark?.result?.executionPackage,
+    testSpecDigest: semanticTestSpecDigest(benchmark?.matrix?.testSpec || mission.testMatrix?.testSpec),
+    requirePairing: rows.some(row => row.measurementEvidence && Object.hasOwn(row.measurementEvidence, 'pairing')) };
+  const baselineId = factsText(benchmark?.comparisonBaseline?.runId);
+  const baselineBound = baselineId && baselineId === factsText(baseline?.evidence?.runId);
+  const referenceRows = baselineBound && Array.isArray(baseline?.evidence?.measurements) ? baseline.evidence.measurements : [];
+  return {
+    status: rows.length ? 'observed' : 'not_observed',
+    runId: factsText(benchmark?.runId),
+    taskId: factsText(benchmark?.testTaskId),
+    comparisonBaselineRunId: baselineId,
+    sourceBinding: structuredClone(benchmark?.result?.measurementBinding || null),
+    backendTaskId: factsText(benchmark?.remoteTaskId),
+    semanticDigest: factsText(benchmark?.semanticBinding?.semanticDigest),
+    oracleDigest: factsText(benchmark?.semanticBinding?.oracleDigest),
+    profiles: rows.map(row => {
+      const reference = ['environment', 'profile', 'unit', 'metric'].every(field => factsText(row[field]))
+        && referenceRows.find(item => item && item.environment === row.environment && item.profile === row.profile
+        && item.unit === row.unit && item.metric === row.metric);
+      const value = measuredFact(row.value), baselineValue = measuredFact(reference?.value);
+      const comparison = benchmarkComparisonFor(row, context);
+      const referenceDirection = benchmarkDirectionFor(comparison, 1, { minimizesMetric: !String(row.metric || '').toLowerCase().includes('throughput') });
+      const usable = comparison.usable && row.settled !== false && reference?.settled !== false && reference?.comparisonUsable !== false;
+      return {
+        environment: factsText(row.environment), profile: factsText(row.profile), metric: factsText(row.metric),
+        value, unit: factsText(row.unit), p95: measuredFact(row.p95), settled: factsBoolean(row.settled),
+        samples: factsNumber(row.samples), warmup: factsNumber(row.warmup),
+        min: measuredFact(row.min), max: measuredFact(row.max),
+        timing: structuredClone(row.timing || null),
+        measurementEvidence: structuredClone(row.measurementEvidence || null),
+        referenceMeasurement: structuredClone(row.referenceMeasurement || null),
+        baselineValue,
+        comparisonUsable: factsBoolean(row.comparisonUsable),
+        comparisonBasis: comparison.method === 'interleaved-abba' ? 'paired_frozen_reference' : 'historical_baseline',
+        referenceValue: comparison.referenceValue, comparison: structuredClone(comparison),
+        referenceDirection, ratioInterpretation: 'last_settlement_observation_only',
+        baselineOverCandidateRatio: usable && referenceDirection.status !== 'unknown' && value !== null && baselineValue !== null
+          ? comparison.method === 'interleaved-abba' ? 1 / comparison.candidateOverReference : baselineValue / value : null,
+      };
+    }),
+  };
 };
 
 // 失败 benchmark 的顶层 correctness 是权威事实：即使 result.benchmark=[] 或残留旧的
@@ -85,11 +148,12 @@ const roundFailedCorrectnessFacts = (correctness, environment) => {
 };
 
 const roundCorrectnessFacts = (benchmark) => {
-  const topLevel = benchmark?.result?.correctness;
+  const unobserved = isUnobservedTestFailure({ error: benchmark?.lastServiceError });
+  const topLevel = unobserved ? null : benchmark?.result?.correctness;
   if (benchmark?.status === 'failed' && topLevel && typeof topLevel === 'object' && !Array.isArray(topLevel)) {
     return roundFailedCorrectnessFacts(topLevel, benchmark.result?.environment);
   }
-  const measurements = Array.isArray(benchmark?.result?.benchmark) ? benchmark.result.benchmark : [];
+  const measurements = !unobserved && Array.isArray(benchmark?.result?.benchmark) ? benchmark.result.benchmark : [];
   const environments = [];
   const cases = [];
   for (const measurement of measurements) {
@@ -149,17 +213,27 @@ const roundFailureFacts = (state, candidateId) => {
   const serviceError = state.benchmark?.lastServiceError;
   if (serviceError && typeof serviceError === 'object') {
     return {
-      classification: isInfrastructureTestFailure({ error: serviceError }) ? 'infrastructure' : 'operator',
+      classification: isUnobservedTestFailure({ error: serviceError }) ? 'unobserved' : isInfrastructureTestFailure({ error: serviceError }) ? 'infrastructure' : 'operator',
       code: factsText(serviceError.code),
       message: factsText(serviceError.message),
       source: 'benchmark.lastServiceError',
     };
   }
+  const admission = state.agent?.candidateValidation;
+  if (admission?.passed === false) return {
+    classification: factsText(admission.classification) || 'candidate_admission',
+    code: factsText(admission.code), message: factsText(admission.detail), source: 'agent.candidateValidation',
+    undeclaredFiles: Array.isArray(admission.undeclaredFiles) ? admission.undeclaredFiles.map(factsText).filter(Boolean) : [],
+    missingFiles: Array.isArray(admission.missingFiles) ? admission.missingFiles.map(factsText).filter(Boolean) : [],
+  };
+  const primary = state.agent?.primaryFailure;
+  if (primary?.category === 'generation_timeout') return { classification: 'generation_timeout',
+    code: factsText(primary.code), message: factsText(primary.detail), source: 'agent.primaryFailure' };
   const record = findRoundFailureRecord(state, candidateId);
   if (!record) return null;
   const failure = record.failure && typeof record.failure === 'object' ? record.failure : record;
   return {
-    classification: isInfrastructureTestFailure(failure) ? 'infrastructure' : 'operator',
+    classification: isUnobservedTestFailure(failure) ? 'unobserved' : isInfrastructureTestFailure(failure) ? 'infrastructure' : 'operator',
     code: factsText(failure.code),
     message: factsText(failure.message) || factsText(record.decisionReason),
     source: 'failureRecords',
@@ -272,11 +346,16 @@ const roundCandidateFacts = ({ candidate, failureRecord, candidateId, candidateD
     digest,
     title: title || null,
     direction: direction || null,
+    hypothesis: factsText(candidate?.hypothesis),
+    change: factsText(candidate?.change),
+    iterationPlan: structuredClone(candidate?.iterationPlan || null),
+    iterationPlanning: structuredClone(candidate?.iterationPlanning || { status: 'not_recorded' }),
     files: files.length ? files : factsFiles(failureRecord?.files),
     generationPath: factsText(generationPath),
     degraded: degraded === true,
     degradationReason: factsText(degradationReason),
     sourceRunId: factsText(sourceRunId),
+    sourceObservation: structuredClone(candidate?.sourceObservation || null),
   };
 };
 
@@ -295,7 +374,7 @@ export const selectRoundFactsForPrompt = (state, mission) => {
   const missionProjectId = factsText(mission?.projectId);
   if (factsProjectId && missionProjectId && factsProjectId !== missionProjectId) return null;
   if (facts.previous?.projectId && missionProjectId && facts.previous.projectId !== missionProjectId) return null;
-  return structuredClone(facts);
+  return { ...structuredClone(facts), history: buildBoundIterationHistory(state, mission, facts) };
 };
 
 export const createMissionProjectState = ({ rootDir, workspaceDir, workspaceDirForMission, missionSourceDirFor } = {}) => {
@@ -372,6 +451,19 @@ export const createMissionProjectState = ({ rootDir, workspaceDir, workspaceDirF
       researchAgent: createResearchAgentState(),
       iterationStats: createIterationStats(),
     };
+    if (!missionId) {
+      return {
+        ...state,
+        stage: 'diagnosis', patchApplied: false,
+        agent: createIdleAgent(null, ''),
+        benchmark: { status: 'idle', progress: 0, runId: null, testTaskId: null, startedAt: null, completedAt: null, durationMs: 0, logs: [], result: null },
+        testMatrix: { environments: [], stages: [] },
+        knowledgeDrafts: [], candidateEvaluations: [], failureRecords: [],
+        currentBest: { candidateId: null, version: null, value: '—', improvement: '—', status: 'empty' },
+        missionPaused: true,
+        iterationStats: { ...createIterationStats(), loopStatus: 'idle' },
+      };
+    }
     if (published) {
       markCandidateAccepted(state, '历史 Mission 已完成采用。', 'policy');
       state.publishedAssets = state.knowledgeDrafts.map((draft) => toPublishedKnowledgeAsset(draft, 'v1.0'));
@@ -381,48 +473,33 @@ export const createMissionProjectState = ({ rootDir, workspaceDir, workspaceDirF
 
   function normalizeMissionState(state) {
     ensureProjects(state);
-    if (!Array.isArray(state.missions) || !state.missions.length) {
-      const fallback = { id: state.agent?.missionId || 'MIS_01JH7R', title: 'MLA Paged KV Cache', goal: state.agent?.goal || '优化 MLA Paged KV Cache 在 C550 上的 small batch 延迟', repository: 'mla-kernels', hardware: ['C550', 'CUDA'], metric: 'latency p50', stage: state.stage || 'diagnosis', status: state.agent?.status || 'ready', updatedLabel: '刚刚', result: { value: '41.8 μs', improvement: '−22.3%' }, patchApplied: Boolean(state.patchApplied), benchmark: structuredClone(state.benchmark || {}), agent: structuredClone(state.agent || createIdleAgent()) };
-      state.missions = [fallback];
-      state.activeMissionId = fallback.id;
+    if (!Array.isArray(state.missions)) {
+      // Only legacy snapshots without a Mission list may reconstruct an
+      // explicitly recorded identity. An empty list is an intentional empty home.
+      const missionId = state.agent?.missionId;
+      state.missions = missionId ? [{
+        id: missionId, title: state.title || state.agent?.goal || '迁移任务',
+        goal: state.agent?.goal || '', repository: state.repository || '',
+        hardware: structuredClone(state.hardware || state.testMatrix?.environments || []),
+        metric: state.metric || 'latency p50', stage: state.stage || 'diagnosis',
+        status: state.agent?.status || 'ready', updatedLabel: '刚刚',
+        result: structuredClone(state.result || { value: '—', improvement: '—' }),
+        patchApplied: Boolean(state.patchApplied), benchmark: structuredClone(state.benchmark || {}),
+        agent: structuredClone(state.agent),
+      }] : [];
+    }
+    if (!state.missions.length) {
+      // Retain persisted diagnostics (including corrupt-snapshot and journal
+      // barriers); filling absent slots must not manufacture a Mission or evidence.
+      const empty = createMissionDomainState(null);
+      for (const [key, value] of Object.entries(empty)) if (state[key] === undefined) state[key] = value;
+      state.activeMissionId = null;
+      state.missionPaused = true;
+      if (!Array.isArray(state.agentProfiles)) state.agentProfiles = structuredClone(agentProfiles);
+      if (!state.capabilityRegistry) state.capabilityRegistry = structuredClone(capabilityRegistry);
+      return ensureProjects(state);
     }
     if (!state.activeMissionId || !state.missions.some((mission) => mission.id === state.activeMissionId)) state.activeMissionId = state.missions[0].id;
-    const activeMission = state.missions.find((mission) => mission.id === state.activeMissionId);
-    const staleConnectionProbe = /OPERATOR_STUDIO_CODEX_OK|只读验证.*Codex|Connect an Agent and define an operator optimization goal/i.test(`${activeMission?.goal || ''} ${state.agent?.goal || ''}`);
-    if (staleConnectionProbe && !state.missions.some((mission) => mission.id === 'MIS_REAL_MLA')) {
-      const missionId = 'MIS_REAL_MLA';
-      const domain = createMissionDomainState(missionId, 'diagnosis');
-      const realMission = {
-        id: missionId,
-        ...domain,
-        title: 'MLA Paged KV Cache / C550 P50 优化',
-        goal: MLA_OPTIMIZATION_TEST_GOAL,
-        repository: 'mla-kernels',
-        hardware: ['C550', 'CUDA'],
-        metric: 'latency p50',
-        stage: 'diagnosis',
-        status: 'ready',
-        updatedLabel: '刚刚',
-        result: { value: '--', improvement: 'new' },
-        patchApplied: false,
-        benchmark: { status: 'idle', progress: 0, runId: null, testTaskId: null, startedAt: null, completedAt: null, durationMs: 0, logs: [], result: null },
-        knowledgeDrafts: [], candidateEvaluations: [], failureRecords: [], publishedAssets: [], knowledgeReferences: [],
-        currentBest: { candidateId: null, version: null, value: '--', improvement: '--', status: 'empty' },
-        runtimeEvents: [], auditEvents: [], runHistory: [],
-        agent: createIdleAgent(missionId, MLA_OPTIMIZATION_TEST_GOAL),
-      };
-      state.missions = [realMission, ...state.missions];
-      state.activeMissionId = missionId;
-      state.stage = 'diagnosis';
-      state.patchApplied = false;
-      state.agent = structuredClone(realMission.agent);
-      state.benchmark = structuredClone(realMission.benchmark);
-      state.candidateEvaluations = [];
-      state.failureRecords = [];
-      state.knowledgeDrafts = [];
-      state.publishedAssets = [];
-      state.currentBest = structuredClone(realMission.currentBest);
-    }
     if (!Array.isArray(state.agentProfiles)) state.agentProfiles = structuredClone(agentProfiles);
     if (!state.capabilityRegistry) state.capabilityRegistry = structuredClone(capabilityRegistry);
     if (!Array.isArray(state.runtimeEvents)) state.runtimeEvents = [];
@@ -535,9 +612,12 @@ export const createMissionProjectState = ({ rootDir, workspaceDir, workspaceDirF
       };
     }
     const deriveMissionStatus = () => {
+      if (state.iterationStats?.pendingValidation) return state.iterationStats.loopStatus === 'needs_human' ? 'needs_human' : 'blocked';
       if (state.iterationStats?.loopStatus === 'failed' || state.agent?.status === 'failed') return 'failed';
       if (state.agent?.status === 'awaiting_approval') return 'awaiting_approval';
       if (['running', 'executing', 'cancel_requested'].includes(state.agent?.status)) return 'running';
+      if (isAgentDirectedIteration(state) && state.iterationStats?.loopStatus === 'completed'
+        && state.iterationStats.loopStatusReason === 'generation_limit_reached') return 'completed';
       if (state.stage === 'published' && state.knowledgeMaintenance?.status === 'completed') return 'completed';
       return 'ready';
     };
@@ -546,6 +626,7 @@ export const createMissionProjectState = ({ rootDir, workspaceDir, workspaceDirF
       stage: state.stage,
       status: deriveMissionStatus(),
       patchApplied: state.patchApplied,
+      appliedCandidateId: state.appliedCandidateId || null,
       benchmark: structuredClone(state.benchmark),
       baseline: structuredClone(state.baseline || state.missions[index].baseline || createBaselineRequirementState()),
       testMatrix: structuredClone(state.testMatrix),
@@ -588,8 +669,10 @@ export const createMissionProjectState = ({ rootDir, workspaceDir, workspaceDirF
     const defaults = createMissionDomainState(mission.id, mission.stage || 'diagnosis');
     state.activeMissionId = mission.id;
     state.activeProjectId = mission.projectId || state.projects?.find((project) => project.repository === mission.repository)?.id || state.activeProjectId;
+    state.semanticSnapshot = structuredClone(mission.semanticSnapshot ?? null);
     state.stage = mission.stage || 'diagnosis';
     state.patchApplied = Boolean(mission.patchApplied);
+    state.appliedCandidateId = mission.appliedCandidateId || null;
     state.benchmark = structuredClone(mission.benchmark || { status: 'idle', progress: 0, runId: null, startedAt: null, durationMs: 2600, logs: [] });
     state.baseline = createBaselineRequirementState(mission.baseline || defaults.baseline || createBaselineRequirementState());
     state.objective = normalizeMissionObjective(mission.objective || defaults.objective, mission);
@@ -620,7 +703,14 @@ export const createMissionProjectState = ({ rootDir, workspaceDir, workspaceDirF
   }
 
   function resumeMissionState(state, { source = 'client' } = {}) {
+    assertMissionExecutionNotRetired(state);
     assertResourcesReleased(state);
+    if (state.missions?.find((item) => item.id === state.activeMissionId)?.executionMode === 'generate-only'
+      || state.iterationStats?.pendingValidation) {
+      throw Object.assign(new Error('仅生成任务不能通过恢复再次生成；待测候选请使用“提交测试”或导出入口。'), {
+        code: 'GENERATION_ONLY_RESUME_UNAVAILABLE', status: 409,
+      });
+    }
     const previousLoopStatus = state.iterationStats?.loopStatus || null;
     const wasPaused = state.missionPaused === true;
     // external_verification 使用既有 missionPaused + loopStatus blocked 表示等待，
@@ -686,12 +776,22 @@ export const createMissionProjectState = ({ rootDir, workspaceDir, workspaceDirF
     return { project, selectedMission };
   }
 
-  function createMission(state, input) {
+  function createMission(state, input, { missionId = null } = {}) {
     assertResourcesReleased(state);
-    projectActiveMission(state);
-    const id = `MIS_${Date.now().toString(36).toUpperCase()}`;
-    const title = input.title?.trim() || input.goal.trim().slice(0, 30);
+    const experiment = createExperimentIdentity(input.experiment);
+    const iterationPolicy = normalizeIterationPolicy(input.iterationPolicy);
+    const executionMode = iterationPolicy ? 'generate-only' : input.executionMode === undefined ? 'iterate' : input.executionMode;
+    if (!['iterate', 'generate-only'].includes(executionMode)) {
+      throw Object.assign(new Error('executionMode must be iterate or generate-only.'), { code: 'INVALID_EXECUTION_MODE', status: 400 });
+    }
+    const id = missionId || `MIS_${Date.now().toString(36).toUpperCase()}`;
+    if (!/^MIS_[A-Za-z0-9_-]+$/.test(id) || state.missions.some(mission => mission.id === id)) {
+      throw Object.assign(new Error('Mission identity is invalid or already exists.'), { code: 'MISSION_ID_CONFLICT', status: 409 });
+    }
     const hardware = Array.isArray(input.hardware) && input.hardware.length ? input.hardware : ['C550'];
+    const targetProfile = normalizeMissionTargetProfile(input.targetProfile, hardware);
+    projectActiveMission(state);
+    const title = input.title?.trim() || input.goal.trim().slice(0, 30);
     const project = state.projects?.find((item) => item.id === input.projectId) || state.projects?.find((item) => item.repository === input.repository);
     const repository = project?.repository || input.repository?.trim() || 'mla-kernels';
     const sourcePolicy = input.sourcePolicy ? structuredClone(input.sourcePolicy) : null;
@@ -704,22 +804,34 @@ export const createMissionProjectState = ({ rootDir, workspaceDir, workspaceDirF
       ...createMissionDomainState(id, 'diagnosis'),
       title,
       goal: input.goal.trim(),
+      executionMode,
+      ...(iterationPolicy ? { iterationPolicy } : {}),
+      experiment,
       projectId: project?.id || projectIdForRepository(repository),
       repository,
       projectRoot: project?.root || input.projectRoot || null,
       sourceRoot,
       runtimeRoot: project?.runtimeRoot || input.runtimeRoot || null,
       hardware,
+      ...(targetProfile ? { targetProfile } : {}),
       metric: input.metric?.trim() || 'latency p50',
-      implementation: normalizeOperatorLanguage(input.implementation),
+      // Creation is the only place a language may be set, and an unsupported one is
+      // refused here rather than silently pinned to PyTorch. Reading an existing
+      // record stays tolerant (normalizeOperatorLanguage) so old Missions still open.
+      implementation: normalizeOperatorLanguage(assertKnownOperatorLanguage(input.implementation)),
       operator: String(input.operatorProfile?.operator || input.operator || '').trim() || null,
       operatorProfile: input.operatorProfile ? structuredClone(input.operatorProfile) : null,
       testMatrix: normalizeMissionTestMatrix({ environments: hardware, ...(input.testMatrix || {}) }),
       sourcePolicy,
+      ...(input.sourceFiles ? { sourceFiles: structuredClone(input.sourceFiles) } : {}),
+      ...(input.upstream ? { upstream: structuredClone(input.upstream) } : {}),
       testScenario: input.testScenario ? structuredClone(input.testScenario) : null,
       objective: normalizeMissionObjective(input.objective || {}, { ...input, metric: input.metric?.trim() || 'latency p50' }),
       missionBudgetMs: normalizeMissionBudgetMs(input),
       missionBudgetStartedAt: null,
+      // Persist draft intent before selectMission projects this record into the
+      // active state; a follow-up pause request would race the next auto tick.
+      missionPaused: input.missionPaused === true,
       stage: 'diagnosis',
       status: 'ready',
       updatedLabel: '刚刚',
@@ -743,6 +855,32 @@ export const createMissionProjectState = ({ rootDir, workspaceDir, workspaceDirF
     return selectMission(state, id);
   }
 
+  const normalizeProjectKnowledgeAccess = (state, projectId, value) => {
+    const reject = (message, status = 400) => { throw Object.assign(new Error(message), { code: 'PROJECT_KNOWLEDGE_ACCESS_INVALID', status }); };
+    if (!value || typeof value !== 'object' || Array.isArray(value)
+      || Object.keys(value).some(key => key !== 'allowedProjectIds')
+      || !Array.isArray(value.allowedProjectIds) || value.allowedProjectIds.length > 100) reject('知识访问配置必须明确列出允许读取的共享项目。');
+    const ids = value.allowedProjectIds;
+    if (ids.some(id => typeof id !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9._:-]{0,159}$/u.test(id))
+      || new Set(ids).size !== ids.length || ids.includes(projectId)) reject('共享来源项目标识无效、重复或包含当前项目。');
+    if (ids.some(id => !state.projects?.some(item => item.id === id && item.status !== 'archived'))) reject('共享来源必须是已登记且未归档的项目。');
+    return { allowedProjectIds: [...ids].sort() };
+  };
+  const readProjectKnowledgeAccess = (state, projectId) => {
+    const project = state.projects?.find(item => item.id === projectId);
+    if (!project) throw Object.assign(new Error('项目不存在。'), { code: 'PROJECT_NOT_FOUND', status: 404 });
+    if (!Object.hasOwn(project, 'knowledgeAccess')) return { allowedProjectIds: [] };
+    const value = project.knowledgeAccess;
+    if (!value || typeof value !== 'object' || Array.isArray(value)
+      || Object.keys(value).some(key => key !== 'allowedProjectIds') || !Array.isArray(value.allowedProjectIds)
+      || value.allowedProjectIds.length > 100 || value.allowedProjectIds.some(id => typeof id !== 'string'
+        || !/^[A-Za-z0-9][A-Za-z0-9._:-]{0,159}$/u.test(id)) || new Set(value.allowedProjectIds).size !== value.allowedProjectIds.length
+      || value.allowedProjectIds.includes(projectId)) {
+      throw Object.assign(new Error('已保存的知识访问配置无效；读取被阻止。'), { code: 'PROJECT_KNOWLEDGE_ACCESS_INVALID', status: 409 });
+    }
+    return { allowedProjectIds: value.allowedProjectIds.filter(id => state.projects?.some(item => item.id === id && item.status !== 'archived')) };
+  };
+
   function createProject(state, input) {
     const repository = String(input.repository || '').trim();
     if (!repository) { const error = new Error('请选择或输入本地 Git 仓库路径。'); error.status = 400; throw error; }
@@ -755,6 +893,7 @@ export const createMissionProjectState = ({ rootDir, workspaceDir, workspaceDirF
       runtimeRoot: input.runtimeRoot || null,
       layout: input.layout || 'legacy-compatible',
     });
+    if (Object.hasOwn(input, 'knowledgeAccess')) project.knowledgeAccess = normalizeProjectKnowledgeAccess(state, project.id, input.knowledgeAccess);
     state.projects = [project, ...(state.projects || [])];
     state.activeProjectId = project.id;
     return project;
@@ -763,6 +902,10 @@ export const createMissionProjectState = ({ rootDir, workspaceDir, workspaceDirF
   function updateProject(state, projectId, input) {
     const project = state.projects?.find((item) => item.id === projectId);
     if (!project) { const error = new Error('项目不存在。'); error.status = 404; throw error; }
+    const nextKnowledgeAccess = Object.hasOwn(input, 'knowledgeAccess') ? normalizeProjectKnowledgeAccess(state, projectId, input.knowledgeAccess) : null;
+    if (nextKnowledgeAccess && (typeof input.expectedUpdatedAt !== 'string' || input.expectedUpdatedAt !== project.updatedAt)) {
+      throw Object.assign(new Error('项目配置已变化，请重新读取后再保存知识访问范围。'), { code: 'PROJECT_KNOWLEDGE_ACCESS_CONFLICT', status: 409 });
+    }
     if (input.repository && input.repository !== project.repository && state.missions.some((mission) => mission.projectId === projectId)) { const error = new Error('项目已有 Mission，不能直接更换仓库路径；请新建项目。'); error.status = 409; throw error; }
     if (input.name !== undefined) project.name = String(input.name).trim() || project.name;
     if (input.defaultBranch !== undefined) project.defaultBranch = String(input.defaultBranch).trim() || 'HEAD';
@@ -772,7 +915,10 @@ export const createMissionProjectState = ({ rootDir, workspaceDir, workspaceDirF
       if (input.status === 'archived' && running) { const error = new Error('项目仍有运行中的 Mission，不能归档。'); error.status = 409; throw error; }
       project.status = input.status;
     }
-    project.updatedAt = new Date().toISOString();
+    if (nextKnowledgeAccess) project.knowledgeAccess = nextKnowledgeAccess;
+    project.updatedAt = nextKnowledgeAccess
+      ? new Date(Math.max(Date.now(), (Date.parse(project.updatedAt) || 0) + 1)).toISOString()
+      : new Date().toISOString();
     return project;
   }
 
@@ -809,7 +955,8 @@ export const createMissionProjectState = ({ rootDir, workspaceDir, workspaceDirF
 
   function resetMissionRunState(state, goal, { referenceFixture = false } = {}) {
     assertResourcesReleased(state);
-    if (state.agent?.runId) {
+    if (state.agent?.runId && !(isAgentDirectedIteration(state)
+      && state.iterationStats?.candidateRuns?.some(run => run.sourceRunId === state.agent.runId))) {
       const historyCandidateId = state.appliedCandidateId || state.decisionReview?.candidateId || state.benchmark?.candidate?.id || null;
       const historyCandidate = (state.candidateEvaluations || []).find((candidate) => candidate.id === historyCandidateId)
         || (state.candidateEvaluations || []).find((candidate) => candidate.patchDigest && candidate.patchDigest === state.benchmark?.candidate?.digest)
@@ -836,6 +983,7 @@ export const createMissionProjectState = ({ rootDir, workspaceDir, workspaceDirF
         runId: state.agent.runId,
         threadId: state.agent.threadId || null,
         runtimeKind: state.agent.runtimeKind || null,
+        workspace: state.agent.workspace || null,
         goal: state.agent.goal,
         stage: state.stage,
         // 归属字段：这一轮属于哪个 Round、哪个队列请求，必须随归档一起留下。
@@ -853,6 +1001,8 @@ export const createMissionProjectState = ({ rootDir, workspaceDir, workspaceDirF
         // 编辑工具的失败与缺失是两件事，归档必须带着这个事实标记，否则验收报告看不出生成路径为什么降级。
         editToolStatus: historyCandidate?.editToolStatus || null,
         promptAudit: structuredClone(state.agent.promptAudit || null),
+        generationOrigin: structuredClone(state.agent.generationOrigin || null),
+        stageTimings: { ...generationTimings(state.agent), ...testTimings(state.benchmark) },
         candidateSummary,
         benchmark: structuredClone(state.benchmark),
         decisionReview: structuredClone(state.decisionReview),
@@ -910,6 +1060,8 @@ export const createMissionProjectState = ({ rootDir, workspaceDir, workspaceDirF
           },
           candidate: candidateSummary,
           correctness: roundCorrectnessFacts(state.benchmark),
+          benchmark: roundBenchmarkFacts(state.benchmark, state.baseline, mission, state),
+          diagnostics: buildRoundDiagnosticFacts(state),
           failure: roundFailureFacts(state, historyCandidateId),
           gate: roundGateFacts(state.decisionReview?.gate || historyCandidate?.acceptGate),
           decision: roundDecisionFacts(state.decisionReview),
@@ -923,6 +1075,16 @@ export const createMissionProjectState = ({ rootDir, workspaceDir, workspaceDirF
         state.iterationStats.roundFacts = { ...structuredClone(priorFacts), target: state.iterationStats.roundFacts.target };
       }
       archivedEntry.roundFacts = structuredClone(priorFacts || state.iterationStats.roundFacts);
+      enqueueTraceRecord(state, 'round', archivedEntry.runId, archivedEntry, sourceMissionId);
+      // A new round may start before this mutation is committed. Preserve the
+      // detailed generation/candidate/test/decision slots before reset clears them.
+      const sourceMission = state.missions?.find(item => item.id === sourceMissionId)
+        || { id: sourceMissionId, projectId: sourceProjectId };
+      const closingFacts = projectTraceRecords({ missions: [{ ...sourceMission,
+        agent: state.agent, candidateEvaluations: state.candidateEvaluations,
+        benchmark: state.benchmark, decisionReview: state.decisionReview,
+      }] }).filter(record => ['agent-run', 'candidate', 'test', 'decision'].includes(record.kind));
+      (state.tracePending ||= []).push(...closingFacts);
     }
     state.stage = 'diagnosis';
     state.patchApplied = false;
@@ -971,5 +1133,34 @@ export const createMissionProjectState = ({ rootDir, workspaceDir, workspaceDirF
     return state;
   }
 
-  return Object.freeze({ createWorkflowRecoveryState, createMissionDomainState, normalizeMissionState, projectActiveMission, selectMission, resumeMissionState, selectProject, createMission, createProject, updateProject, deleteProject, resetMissionRunState, startAgentRun });
+  // Background test projection must not select a Mission or borrow any of the
+  // visible Mission's runtime slots. These views live only within the existing
+  // writer scope; merge preserves selection and updates the owning record.
+  const runtimeKeys = ['stage', 'patchApplied', 'appliedCandidateId', 'benchmark', 'baseline', 'testMatrix', 'semanticSnapshot', 'tokenUsage',
+    'decisionReview', 'workflowRecovery', 'currentBest', 'knowledgeDrafts', 'candidateEvaluations', 'failureRecords',
+    'publishedAssets', 'knowledgeMaintenance', 'knowledgeReferences', 'runtimeEvents', 'workflowFailure', 'auditEvents',
+    'runHistory', 'missionPaused', 'objective', 'missionBudgetMs', 'missionBudgetStartedAt', 'researchNotes', 'researchAgent',
+    'iterationStats', 'agent'];
+  const createMissionRuntimeView = (state, missionId) => {
+    const view = structuredClone(state);
+    projectActiveMission(view);
+    const mission = view.missions.find(item => item.id === missionId);
+    if (!mission) throw Object.assign(new Error('Mission 不存在。'), { code: 'MISSION_NOT_FOUND', status: 404 });
+    for (const key of runtimeKeys) view[key] = structuredClone(mission[key] ?? null);
+    view.activeMissionId = missionId;
+    view.activeProjectId = mission.projectId || null;
+    return view;
+  };
+  const mergeMissionRuntimeView = (state, view) => {
+    if (state.activeMissionId === view.activeMissionId) return view;
+    const index = state.missions?.findIndex(item => item.id === view.activeMissionId) ?? -1;
+    if (index < 0) throw Object.assign(new Error('Mission 不存在。'), { code: 'MISSION_NOT_FOUND', status: 404 });
+    projectActiveMission(view);
+    const next = { ...state, missions: [...state.missions], tracePending: structuredClone(view.tracePending || []),
+      commandJournalSeq: view.commandJournalSeq, stateVersion: view.stateVersion };
+    next.missions[index] = structuredClone(view.missions.find(item => item.id === view.activeMissionId));
+    return next;
+  };
+
+  return Object.freeze({ createWorkflowRecoveryState, createMissionDomainState, normalizeMissionState, projectActiveMission, selectMission, resumeMissionState, selectProject, createMission, createProject, updateProject, readProjectKnowledgeAccess, deleteProject, resetMissionRunState, startAgentRun, createMissionRuntimeView, mergeMissionRuntimeView });
 };

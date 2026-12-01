@@ -10,7 +10,18 @@ import { fileURLToPath } from 'node:url';
 
 const runner = fileURLToPath(new URL('../tools/local-cpu-runner.py', import.meta.url));
 const python = process.env.OPERATOR_CPU_PYTHON || 'python';
-const candidateCode = 'def run(inputs):\n    return inputs\n';
+const measurementSchema = 'operator-studio.measurement-evidence/v1';
+// Contract positives need measurable real CPU work, not a clock-resolution
+// assumption about an empty identity function. Preserve the exact input value.
+const candidateCode = [
+  'def run(inputs):',
+  '    checksum = 0',
+  '    for value in range(256):',
+  '        checksum += value',
+  '    assert checksum == 32640',
+  '    return inputs',
+  '',
+].join('\n');
 const defaultCases = '[{"name": "minimum", "category": "minimal", "inputs": {"v": [1.0, -2.0]}}, {"name": "boundary", "category": "boundary", "inputs": {"v": [0.0]}}]';
 const defaultProfiles = '[{"name": "primary", "inputs": {"v": [3.0]}}, {"name": "secondary", "inputs": {"v": [5.0]}}]';
 const oracleCode = ({
@@ -66,6 +77,7 @@ test('strict CPU runner contracts', { timeout: 120_000 }, async (t) => {
     task = taskInput(),
     oracleMode = 'separate',
     taskJson = JSON.stringify(task),
+    snapshotMode = null,
     timeout = 5_000,
   } = {}) => {
     const taskDir = await mkdtemp(path.join(root, 'task-'));
@@ -78,6 +90,8 @@ test('strict CPU runner contracts', { timeout: 120_000 }, async (t) => {
     ]);
     if (oracleMode === 'hardlink') await link(runPy, oraclePy);
     else if (oracleMode === 'separate') await writeFile(oraclePy, oracle, 'utf8');
+    if (snapshotMode === 'existing') await writeFile(path.join(taskDir, 'execution-input-task.json'), 'retained original', 'utf8');
+    if (snapshotMode === 'task-hardlink') await link(path.join(taskDir, 'task.json'), path.join(taskDir, 'task-alias.json'));
     const environment = {
       ...process.env,
       OPERATOR_LOCAL_C500_TASK_DIR: taskDir,
@@ -108,6 +122,7 @@ test('strict CPU runner contracts', { timeout: 120_000 }, async (t) => {
     assert.equal(result.schemaVersion, 'operator-studio.cpu-result/v2');
     assert.equal(result.source, 'cpu-e2e');
     assert.equal(result.liveHardware, false);
+    assert.equal(result.publishable, false);
     assert.equal(result.environment.source, 'cpu-e2e');
     assert.equal(result.environment.liveHardware, false);
     assert.equal(result.environment.hardware.device, 'CPU');
@@ -156,6 +171,14 @@ test('strict CPU runner contracts', { timeout: 120_000 }, async (t) => {
   };
 
   try {
+    await t.test('exclusive original input snapshot rejects pre-existing files and linked tasks before source imports', async () => {
+      const candidate = 'from pathlib import Path\nPath("candidate-imported").write_text("yes")\ndef run(inputs):\n    return inputs\n';
+      for (const snapshotMode of ['existing', 'task-hardlink']) {
+        const outcome = await failure({ candidate, snapshotMode }, 'CPU_TASK_INVALID', 'preflight', 'contract');
+        assert.equal(await readJson(path.join(outcome.taskDir, 'candidate-imported')), null);
+        if (snapshotMode === 'existing') assert.equal(await readFile(path.join(outcome.taskDir, 'execution-input-task.json'), 'utf8'), 'retained original');
+      }
+    });
     await t.test('bare run-only candidates use independent oracle inputs, real timings, and exact zero warmup', async () => {
       const candidate = [
         'calls = 0',
@@ -170,10 +193,20 @@ test('strict CPU runner contracts', { timeout: 120_000 }, async (t) => {
         '',
       ].join('\n');
       const outcome = await success({ candidate });
+      assert.equal(await readFile(path.join(outcome.taskDir, 'execution-input-task.json'), 'utf8'), outcome.taskJson);
       assert.deepEqual(outcome.correctness.caseNames, ['minimum', 'boundary']);
       assert.equal(outcome.correctness.total, 2);
       assert.equal(outcome.correctness.executedCases, 2);
       assert.equal(outcome.correctness.passedCases, 2);
+      // The Accept Gate reads this manifest instead of trusting `total`, so a
+      // CPU pass must carry one. This runner has no prefix and no early abort.
+      assert.deepEqual(outcome.correctness.coverage, {
+        schemaVersion: 'operator-studio.correctness-coverage/v1',
+        requiredCases: 2, plannedCases: 2, executedCases: 2, passedCases: 2,
+        skippedCases: 0, skippedReason: null,
+        prefix: { size: 0, source: 'none', names: [], passed: null },
+        complete: true,
+      });
       assert.equal(outcome.correctness.atol, 0);
       assert.equal(outcome.correctness.rtol, 0);
       assert.deepEqual(outcome.result.benchmark.map((row) => row.profile), ['primary', 'secondary']);
@@ -182,6 +215,21 @@ test('strict CPU runner contracts', { timeout: 120_000 }, async (t) => {
         assert.equal(row.samples, 3);
         assert.ok(Number.isFinite(row.value) && row.value > 0);
         assert.ok(row.min <= row.value && row.value <= row.max);
+        const evidence = row.measurementEvidence;
+        assert.equal(evidence.schemaVersion, measurementSchema);
+        assert.deepEqual(row.timing, { kind: 'cpu-perf-counter', samplesUnit: 'count', warmupUnit: 'count' });
+        assert.equal(evidence.method, 'single-batch');
+        assert.equal(evidence.tolerance, null);
+        assert.equal(evidence.maxSettlements, 1);
+        assert.equal(evidence.scoredSettlement, 1);
+        assert.equal(evidence.withinRunAgreement, null);
+        assert.equal(evidence.crossRunComparability, 'unknown');
+        assert.deepEqual(evidence.settlements, [{
+          p50Us: row.value, p95Us: row.p95, minUs: row.min, maxUs: row.max,
+          samples: row.samples, warmup: row.warmup,
+          timing: { kind: 'cpu-perf-counter', samplesUnit: 'count', warmupUnit: 'count' },
+        }]);
+        assert.equal(row.settled, undefined); // Single batch does not invent agreement.
       }
       assert.equal(outcome.result.environment.candidateRunPyDigest, sha256(candidate));
       assert.equal(outcome.result.environment.oracleRunPyDigest, sha256(outcome.oracle));
@@ -233,6 +281,62 @@ test('strict CPU runner contracts', { timeout: 120_000 }, async (t) => {
       });
     }
 
+    await t.test('declared benchmark shapes are checked on the oracle inputs', async () => {
+      const shaped = (primary, secondary) => { const task = taskInput(); task.matrix.testSpec.benchmark.shapes = [
+        { name: 'primary', dims: { N: 1 }, inputShapes: { v: primary } },
+        { name: 'secondary', dims: { N: 1 }, inputShapes: { v: secondary } },
+      ]; return task; };
+      await success({ task: shaped([1], [1]) });
+      await failure({ task: shaped([1], [2]), candidate: 'raise AssertionError("candidate must not load before oracle preflight")\n' }, 'OPERATOR_BENCHMARK_SHAPE_MISMATCH');
+      await failure({ task: shaped([1, 1], [1]) }, 'OPERATOR_BENCHMARK_SHAPE_MISMATCH');
+    });
+
+    const rankZeroTask = ({ alphaShape = [], alphaDtype = 'float64', betaDtype = 'float64' } = {}) => {
+      const task = taskInput(); task.purpose = 'baseline';
+      task.matrix.testSpec.correctness.tensors = { inputs: [
+        { name: 'v', dtype: 'float64', shape: ['N'] },
+        { name: 'alpha', dtype: alphaDtype, shape: alphaShape },
+        { name: 'beta', dtype: betaDtype, shape: [] },
+        { name: 'bias', dtype: 'float64', shape: [] },
+      ] };
+      task.matrix.testSpec.benchmark.shapes = ['primary', 'secondary'].map(name => ({ name, dims: { N: 1 },
+        inputShapes: { v: [1], alpha: alphaShape, beta: [], bias: [] } }));
+      return task;
+    };
+    const rankZeroOracle = (alpha = '0.5', beta = '1.0', includeAlpha = true) => {
+      const inputs = '{"v":[2.0], ' + (includeAlpha ? '"alpha":' + alpha + ', ' : '') + '"beta":' + beta + ', "bias":-0.25}';
+      return oracleCode({
+        cases: '[{"name":"minimum","category":"minimal","inputs":' + inputs + '},{"name":"boundary","category":"boundary","inputs":' + inputs + '}]',
+        profiles: '[{"name":"primary","inputs":' + inputs + '},{"name":"secondary","inputs":' + inputs + '}]',
+      });
+    };
+    await t.test('declared float64 rank-zero baseline inputs execute independent oracle and all profiles', async () => {
+      const task = rankZeroTask(), frozen = JSON.stringify(task);
+      const result = await success({ task, oracle: rankZeroOracle() });
+      assert.equal(result.correctness.executedCases, 2);
+      assert.deepEqual(result.result.benchmark.map(row => row.profile), ['primary', 'secondary']);
+      assert.equal(result.result.benchmark.every(row => row.samples === 3 && row.warmup === 0), true);
+      assert.equal(JSON.stringify(task), frozen, 'rank-zero adaptation does not rewrite the frozen specification');
+    });
+    await t.test('explicit built-in integer and boolean scalars retain rank zero', async () => {
+      await success({ task: rankZeroTask({ alphaDtype: 'bool', betaDtype: 'int64' }), oracle: rankZeroOracle('True', '2') });
+    });
+    await t.test('rank-zero declarations reject missing, None, unknown and container inputs before candidate loading', async () => {
+      const candidate = 'raise AssertionError("candidate must not load before rank validation")\n';
+      for (const alpha of ['None', '[]', '[1.0]', '(1.0,)', '{}', '"scalar text"', '[[1.0], []]']) {
+        await failure({ task: rankZeroTask(), oracle: rankZeroOracle(alpha), candidate }, 'OPERATOR_BENCHMARK_SHAPE_MISMATCH');
+      }
+      await failure({ task: rankZeroTask(), oracle: rankZeroOracle('0.5', '1.0', false), candidate }, 'OPERATOR_BENCHMARK_SHAPE_MISMATCH');
+      await failure({ task: rankZeroTask(), oracle: rankZeroOracle('object()'), candidate }, 'CPU_VALUE_TYPE_UNSUPPORTED');
+      await failure({ task: rankZeroTask({ alphaShape: [1] }), oracle: rankZeroOracle(), candidate }, 'OPERATOR_BENCHMARK_SHAPE_MISMATCH');
+    });
+    await t.test('rank-zero support does not admit non-finite Python scalars', async () => {
+      for (const alpha of ['float("nan")', 'float("inf")']) {
+        await failure({ task: rankZeroTask(), oracle: rankZeroOracle(alpha),
+          candidate: 'raise AssertionError("candidate must not load for non-finite input")\n' }, 'CPU_VALUE_NON_FINITE');
+      }
+    });
+
     await t.test('lazy inputs are materialized once and validated', async () => {
       await success({ oracle: oracleCode({
         cases: '[{"name":"minimum","category":"minimal","make_inputs":lambda: [1.0]}, {"name":"boundary","category":"boundary","make_inputs":lambda: []}]',
@@ -254,7 +358,8 @@ test('strict CPU runner contracts', { timeout: 120_000 }, async (t) => {
       ['duplicate category specification', (task) => { task.matrix.testSpec.correctness.requiredCategories = ['minimal', 'minimal']; }, 'CPU_TEST_SPEC_INVALID'],
       ['undeclared primary profile', (task) => { task.matrix.testSpec.benchmark.primaryProfile = 'other'; }, 'CPU_TEST_SPEC_INVALID'],
       ['CPU cannot substitute for C550', (task) => { task.hardware = ['C550']; }, 'CPU_ENVIRONMENT_MISMATCH'],
-      ['unsupported tensor contracts are not weakened', (task) => { task.matrix.testSpec.correctness.dtypeTolerance = {}; }, 'CPU_TEST_SPEC_UNSUPPORTED'],
+      ['malformed dtype tolerance is refused', (task) => { task.matrix.testSpec.correctness.dtypeTolerance = { float64: { atol: -1, rtol: 0 } }; }, 'CPU_TEST_SPEC_INVALID'],
+      ['malformed cosine bound is refused', (task) => { task.matrix.testSpec.correctness.requireCosDiffBelow = 0; }, 'CPU_TEST_SPEC_INVALID'],
     ];
     for (const [name, change, code] of specFailures) {
       await t.test(name, async () => {
@@ -312,6 +417,11 @@ test('strict CPU runner contracts', { timeout: 120_000 }, async (t) => {
         assert.equal(outcome.correctness.caseResults.length, 2);
         assert.equal(outcome.correctness.failedCase, 1);
         assert.equal(outcome.correctness.failure.category, 'validation');
+        // A failure here is not an incomplete run: every case ran and the manifest
+        // says so, which is exactly why it must not be readable as a pass.
+        assert.equal(outcome.correctness.coverage.executedCases, 2);
+        assert.equal(outcome.correctness.coverage.complete, false);
+        assert.equal(outcome.correctness.coverage.skippedReason, 'case_failed');
       });
     }
     await t.test('finite nonzero tolerance is honored without weakening integer equality', async () => {

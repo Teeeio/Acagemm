@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { canonicalJson, contentDigest as canonicalContentDigest, validateExecutionManifest, assertAdmissionBinding, assertPackagePath, EXECUTION_PACKAGE_FORMAT, EXECUTION_ADMISSION_FORMAT, EXECUTION_VALIDATOR_VERSION } from '../client-runtime/execution-package-contract.mjs';
+import { canonicalJson, contentDigest as canonicalContentDigest, sourceFilesForRole, validateExecutionManifest, assertAdmissionBinding, referenceAnalysisRequestDigest, assertPackagePath, EXECUTION_PACKAGE_FORMAT, EXECUTION_ADMISSION_FORMAT, EXECUTION_VALIDATOR_VERSION } from '../client-runtime/execution-package-contract.mjs';
 import { contentDigest as storeContentDigest } from '../client-runtime/execution-package-store.mjs';
 
 const digest = (value) => 'sha256:' + createHash('sha256').update(canonicalJson(value)).digest('hex');
@@ -25,6 +25,12 @@ for (const [language, entry] of [['python', 'src/run.py'], ['cpp', 'src/operator
   assert.equal(validateExecutionManifest(make(language, entry)).language, language); checks += 1;
 }
 assert.equal(canonicalJson({ z: 2, a: { b: 1 } }), '{"a":{"b":1},"z":2}'); checks += 1;
+assert.deepEqual(sourceFilesForRole({
+  sourceFiles: [{ path: 'top_reference.py', role: 'oracle' }, { path: 'oracle.py', role: 'dependency' }, 'oracle.py'],
+  sourcePolicy: { sourceFiles: [{ path: 'policy_reference.py', role: 'oracle' }] },
+  implementation: { sourceFiles: [{ path: 'implementation_reference.py', role: 'oracle' }] },
+}, 'oracle', { sourceFiles: [{ path: 'candidate_reference.py', role: 'oracle' }] }).map(file => file.path),
+['top_reference.py', 'policy_reference.py', 'implementation_reference.py', 'candidate_reference.py']); checks += 1;
 for (const unsafe of ['../secret', '/absolute', 'C:/secret', 'a\\b', 'a/../b', 'a//b', 'x:stream', 'CON.py', 'x.', 'x ', 'e\u0301.py']) {
   rejects(() => assertPackagePath(unsafe), 'PACKAGE_PATH_INVALID');
 }
@@ -57,6 +63,12 @@ const request = {
   limits: { timeoutSeconds: 30 },
 };
 assert.equal(assertAdmissionBinding({ request, manifest, admission, nowMs }), true); checks += 1;
+const languageManifest = { ...manifest, build: { implementationLanguage: 'checked-runtime-language' } };
+const languageAdmission = { ...admission, build: languageManifest.build, packageDigest: digest(languageManifest) };
+const languageRequest = { ...request, packageDigest: languageAdmission.packageDigest, build: languageManifest.build };
+assert.equal(assertAdmissionBinding({ request: languageRequest, manifest: languageManifest, admission: languageAdmission, nowMs }), true); checks += 1;
+for (const build of [{}, undefined, { implementationLanguage: 'other-runtime-language' }])
+  rejects(() => assertAdmissionBinding({ request: { ...languageRequest, build }, manifest: languageManifest, admission: languageAdmission, nowMs }), 'PACKAGE_ADMISSION_CONFLICT');
 rejects(() => assertAdmissionBinding({ request, manifest, admission: { validated: true }, nowMs }), 'PACKAGE_NOT_ADMITTED');
 for (const patch of [{ missionId: 'foreign' }, { workspaceId: 'foreign' }, { candidate: { id: 'other', digest: h } }, { environmentDigest: digest('other') }, { target: { platform: 'different', device: 'cpu' } }]) {
   rejects(() => assertAdmissionBinding({ request: { ...request, ...patch }, manifest, admission, nowMs }), 'PACKAGE_ADMISSION_CONFLICT');
@@ -64,6 +76,30 @@ for (const patch of [{ missionId: 'foreign' }, { workspaceId: 'foreign' }, { can
 rejects(() => assertAdmissionBinding({ request, manifest, admission, nowMs: nowMs + 60001 }), 'PACKAGE_ADMISSION_EXPIRED');
 rejects(() => assertAdmissionBinding({ request: { ...request, checks: ['benchmark'] }, manifest, admission, nowMs }), 'TEST_CHECKS_INVALID');
 rejects(() => assertAdmissionBinding({ request: { ...request, deadline: 'never' }, manifest, admission, nowMs }), 'TEST_DEADLINE_INVALID');
+const analysisRequest = { ...request, purpose: 'analysis', analysisOnly: true, checks: ['diagnostics'],
+  analysisSource: { queueTaskId: 'queue_source', backendTaskId: 'backend_source', candidateSourceDigest: h } };
+assert.equal(assertAdmissionBinding({ request: analysisRequest, manifest, admission, nowMs }), true); checks += 1;
+for (const patch of [{ analysisOnly: false }, { analysisSource: null }, { analysisSource: { ...analysisRequest.analysisSource, candidateSourceDigest: 'unbound' } }])
+  rejects(() => assertAdmissionBinding({ request: { ...analysisRequest, ...patch }, manifest, admission, nowMs }), 'ANALYSIS_SOURCE_INVALID');
+rejects(() => assertAdmissionBinding({ request: { ...analysisRequest, checks: ['correctness', 'benchmark'] }, manifest, admission, nowMs }), 'TEST_CHECKS_INVALID');
+rejects(() => assertAdmissionBinding({ request: { ...analysisRequest, purpose: 'candidate' }, manifest, admission, nowMs }), 'TEST_PURPOSE_INVALID');
+const referenceRequest = { ...analysisRequest, mode: 'released-reference/v1', preparedArtifactDigest: h,
+  analysisSource: { ...analysisRequest.analysisSource, sourcePurpose: 'baseline', sourceResultDigest: h } };
+const diagnosticAdmission = { ...admission, issuedAt: new Date(nowMs).toISOString(), preparedArtifactDigest: h,
+  diagnosticEnvironmentSnapshot: { digest: h }, analysisScope: { mode: 'released-reference/v1', purpose: 'analysis',
+    sourceAdmissionId: h, sourceTaskDigest: h, sourceTaskId: 'queue_source', sourceBackendTaskId: 'backend_source',
+    sourceResultDigest: h, requestId: referenceRequest.requestId, requestDigest: referenceAnalysisRequestDigest(referenceRequest, h),
+    diagnosticEnvironmentDigest: h, deadline: referenceRequest.deadline, timeoutSeconds: referenceRequest.limits.timeoutSeconds } };
+assert.equal(assertAdmissionBinding({ request: referenceRequest, manifest, admission: diagnosticAdmission, nowMs }), true); checks += 1;
+rejects(() => assertAdmissionBinding({ request: referenceRequest, manifest, admission, nowMs }), 'PACKAGE_ANALYSIS_SCOPE_CONFLICT');
+rejects(() => assertAdmissionBinding({ request, manifest, admission: diagnosticAdmission, nowMs }), 'PACKAGE_ANALYSIS_SCOPE_CONFLICT');
+rejects(() => assertAdmissionBinding({ request: analysisRequest, manifest, admission: diagnosticAdmission, nowMs }), 'PACKAGE_ANALYSIS_SCOPE_CONFLICT');
+for (const patch of [{ requestId: 'another' }, { deadline: new Date(nowMs + 120000).toISOString() },
+  { analysisSource: { ...referenceRequest.analysisSource, sourceResultDigest: digest('changed') } }, { limits: { timeoutSeconds: 60 } }])
+  rejects(() => assertAdmissionBinding({ request: { ...referenceRequest, ...patch }, manifest, admission: diagnosticAdmission, nowMs }), 'PACKAGE_ANALYSIS_SCOPE_CONFLICT');
+rejects(() => assertAdmissionBinding({ request: referenceRequest, manifest, admission: { ...diagnosticAdmission,
+  diagnosticEnvironmentSnapshot: { digest: digest('changed') } }, nowMs }), 'PACKAGE_ANALYSIS_SCOPE_CONFLICT');
+
 // Pure digest migration: the canonical contract export and the legacy store
 // export must be the identical binding, known SHA-256 vectors stay literal,
 // and the algorithm must not stringify binary input or mutate its argument.

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { evaluateAcceptGate } from '../client-runtime/accept-gate.mjs';
 import { createSemanticSnapshot, createSemanticTaskBinding, freezeSemanticSnapshot } from '../client-runtime/semantic-snapshot.mjs';
+import { completeCorrectness } from '../client-runtime/correctness-coverage.mjs';
 
 const source = {
   authority: 'upstream',
@@ -36,7 +37,7 @@ const snapshot = freezeSemanticSnapshot(createSemanticSnapshot({ mission, semant
 const binding = createSemanticTaskBinding(snapshot, { testSpec: snapshot.testSpec, oracleDigest: 'sha256:oracle', baselineDigest: 'sha256:baseline' });
 const result = {
   semanticBinding: binding,
-  benchmark: [{ environment: 'C500', value: 80, unit: 'us', profile: 'primary', correctness: { passed: true, total: 24 } }],
+  benchmark: [{ environment: 'C500', value: 80, unit: 'us', profile: 'primary', correctness: completeCorrectness(24) }],
   tracer: { format: 'operator-trace/v1', events: [{ name: 'kernel' }] },
   profiler: { format: 'operator-profile/v1', metrics: { kernelDurationUs: 20 } },
   environment: { liveHardware: true, service: 'local-c500-adapter' },
@@ -76,4 +77,46 @@ const staleSpec = evaluateAcceptGate(state, { ...result, semanticBinding: { ...b
 assert.equal(staleSpec.passed, false);
 assert.ok(staleSpec.failedRules.includes('semantic.snapshot_binding'));
 
-console.log('[accept-gate-semantic-extreme] frozen snapshot binding is required and tamper resistant');
+const semanticRuleOf = (outcome) => outcome.rules.find((rule) => rule.id === 'semantic.snapshot_binding');
+// P1-4: the rule must compare the run's test spec against the *frozen snapshot's* own
+// test spec, not against a digest read back off the same binding. A binding that
+// agrees with itself is not evidence, so the two cases below keep state and result
+// consistent with each other — the old check passed both of them.
+const divergentSpec = { ...snapshot.testSpec, correctness: { requestedCases: 12, requiredCategories: ['minimal'] } };
+const divergentBinding = createSemanticTaskBinding(snapshot, { testSpec: divergentSpec });
+const divergent = evaluateAcceptGate(
+  { ...state, benchmark: { ...state.benchmark, semanticBinding: divergentBinding } },
+  { ...result, semanticBinding: divergentBinding },
+);
+assert.equal(divergent.passed, false, 'a run submitted under a different test spec must not pass as using the frozen contract');
+assert.ok(divergent.failedRules.includes('semantic.snapshot_binding'));
+assert.match(semanticRuleOf(divergent).actual, /testSpec 与冻结语义快照不一致/);
+
+const unboundBinding = createSemanticTaskBinding(snapshot, {});
+const unbound = evaluateAcceptGate(
+  { ...state, benchmark: { ...state.benchmark, semanticBinding: unboundBinding } },
+  { ...result, semanticBinding: unboundBinding },
+);
+assert.equal(unbound.passed, false, 'a frozen snapshot that declares a test spec must not accept a run that bound none');
+assert.ok(unbound.failedRules.includes('semantic.snapshot_binding'));
+assert.match(semanticRuleOf(unbound).actual, /没有绑定任何 testSpec/);
+// The passing case says which contract was actually compared: the digest is computed
+// from the snapshot, and the check must not be reported as covering what it never read.
+assert.match(semanticRuleOf(accepted).actual, /testSpec 已核对/);
+assert.match(semanticRuleOf(accepted).actual, /oracle\/baseline digest 未绑定/);
+
+// Unknown is not filled with a fabricated expectation: with no test spec on either
+// side the identity check still runs, and the rule reports the comparison as not made
+// rather than passing it off as verified.
+const specFreeMission = { ...mission, testMatrix: { correctnessCases: 24, environments: ['C500'] } };
+const specFreeSnapshot = freezeSemanticSnapshot(createSemanticSnapshot({ mission: specFreeMission, semanticDraft: { operator: 'semantic-gate-operator' } }));
+assert.equal(specFreeSnapshot.testSpec, null);
+const specFreeBinding = createSemanticTaskBinding(specFreeSnapshot, {});
+const specFree = evaluateAcceptGate(
+  { ...state, missions: [{ ...specFreeMission, semanticSnapshot: specFreeSnapshot }], semanticSnapshot: specFreeSnapshot, benchmark: { ...state.benchmark, semanticBinding: specFreeBinding } },
+  { ...result, semanticBinding: specFreeBinding },
+);
+assert.equal(semanticRuleOf(specFree).passed, true, 'no declared test spec means nothing to compare, not a failure');
+assert.match(semanticRuleOf(specFree).actual, /未声明 testSpec/);
+
+console.log('[accept-gate-semantic-extreme] frozen snapshot binding is required, tamper resistant, and checked against the frozen test spec');

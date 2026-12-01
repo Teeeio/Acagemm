@@ -13,11 +13,39 @@ import {
   selectProject,
   updateProject,
 } from '../client-runtime/state-store.mjs';
-import { fixedOperatorTestMatrix, getFixedOperatorProfile } from '../client-runtime/fixed-operator-profiles.mjs';
+import { fixedOperatorTestMatrix, getFixedOperatorProfile, isFixedOperatorMission } from '../client-runtime/fixed-operator-profiles.mjs';
 import { freezeSemanticSnapshot, semanticSnapshotDigest } from '../client-runtime/semantic-snapshot.mjs';
+import { createAutopilotContextService } from '../client-runtime/application/autopilot-context-service.mjs';
+import { createRuntimeAdvanceService } from '../client-runtime/application/runtime-advance-service.mjs';
+import { advanceIteration } from '../client-runtime/iteration-loop.mjs';
+import { createMissionProjectState } from '../client-runtime/mission-project-state.mjs';
 
 const emptyState = () => ({ missions: [], projects: [], activeMissionId: null, activeProjectId: null });
 const activeMission = (state) => state.missions.find((mission) => mission.id === state.activeMissionId);
+
+const checkExecutionMode = () => {
+  const state = emptyState();
+  for (const executionMode of [null, '', false, 'generation-only', 'auto']) {
+    const before = structuredClone(state);
+    assert.throws(() => createMission(state, { goal: 'generic', executionMode }),
+      error => error.code === 'INVALID_EXECUTION_MODE' && error.status === 400);
+    assert.deepEqual(state, before);
+  }
+  const legacy = addMission(state);
+  assert.equal(legacy.executionMode, 'iterate');
+  const draft = addMission(state, { executionMode: 'generate-only', missionPaused: true });
+  state.iterationStats.pendingValidation = { schemaVersion: 'operator-studio.pending-candidate/v1', candidateId: 'saved', status: 'awaiting_backend' };
+  selectMission(state, legacy.id);
+  selectMission(state, draft.id);
+  assert.equal(activeMission(state).executionMode, 'generate-only');
+  assert.equal(state.iterationStats.pendingValidation.candidateId, 'saved');
+  const before = structuredClone(state);
+  assert.throws(() => resumeMissionState(state), error => error.code === 'GENERATION_ONLY_RESUME_UNAVAILABLE' && error.status === 409);
+  assert.deepEqual(state, before);
+};
+const { normalizeMissionState } = createMissionProjectState({
+  rootDir: '', workspaceDir: '', workspaceDirForMission: (id) => `memory/${id}`, missionSourceDirFor: (id) => `memory/${id}/sources`,
+});
 
 // Legacy Mission IDs use millisecond timestamps. Give synchronous creations
 // distinct times without sleeping; always restore the process clock immediately.
@@ -41,6 +69,7 @@ const projectedFields = [
   'researchNotes', 'researchAgent', 'iterationStats', 'agent',
 ];
 const projection = (value) => structuredClone(Object.fromEntries(projectedFields.map((key) => [key, value[key]])));
+test('executionMode is validated before mutation, defaults to iterate, and survives selection', checkExecutionMode);
 const assertStatus = (action, status) => assert.throws(action, (error) => error.status === status);
 
 const populateProjection = (state, label, ordinal) => {
@@ -110,6 +139,34 @@ test('Mission creation exposes clean defaults and registers its Project in memor
   assert.equal(mission.semanticSnapshot.projection.goal, mission.goal);
 });
 
+test('new draft selection replaces the prior frozen semantic owner without changing either Mission', () => {
+  const state = emptyState();
+  const profile = getFixedOperatorProfile('paged-mqa-logits-triton-v01');
+  const previous = addMission(state, { operatorProfile: profile, testMatrix: fixedOperatorTestMatrix(profile.id), missionPaused: true, missionBudgetMs: 2_400_000 });
+  previous.semanticSnapshot = freezeSemanticSnapshot(previous.semanticSnapshot);
+  const frozenBytes = JSON.stringify(previous.semanticSnapshot);
+  state.semanticSnapshot = structuredClone(previous.semanticSnapshot);
+  state.missionBudgetStartedAt = '2026-10-20T00:00:00.000Z';
+  const originalClock = state.missionBudgetStartedAt;
+  const draft = addMission(state, { projectId: previous.projectId, missionPaused: true, missionBudgetMs: 60_000 });
+  assert.equal(state.semanticSnapshot.missionId, draft.id);
+  assert.equal(state.semanticSnapshot.status, 'draft'); assert.equal(state.semanticSnapshot.version, 1);
+  assert.deepEqual(state.semanticSnapshot, draft.semanticSnapshot);
+  assert.notEqual(state.semanticSnapshot, draft.semanticSnapshot);
+  assert.equal(state.missionBudgetStartedAt, null);
+  assert.equal(JSON.stringify(state.missions.find(m => m.id === previous.id).semanticSnapshot), frozenBytes);
+  assert.equal(state.missions.find(m => m.id === previous.id).missionBudgetStartedAt, originalClock);
+  const draftBytes = JSON.stringify(draft.semanticSnapshot);
+  state.semanticSnapshot.projection.goal = 'UI mirror mutation';
+  assert.equal(JSON.stringify(draft.semanticSnapshot), draftBytes);
+  selectMission(state, previous.id);
+  assert.equal(JSON.stringify(state.semanticSnapshot), frozenBytes);
+  assert.equal(state.missionBudgetStartedAt, originalClock);
+  selectMission(state, draft.id);
+  assert.equal(JSON.stringify(state.semanticSnapshot), draftBytes);
+  assert.equal(state.missionBudgetStartedAt, null);
+});
+
 test('Mission creation inherits the selected Project paths and honors input defaults', () => {
   const state = emptyState();
   const root = path.resolve('memory-only-project');
@@ -127,6 +184,65 @@ test('Mission creation inherits the selected Project paths and honors input defa
   assert.equal(state.objective.direction, 'maximize');
   assert.equal(state.missionBudgetMs, 7_200_000);
   assert.equal(state.projects.length, 1);
+});
+
+test('saved drafts are paused atomically and retain pause through reload and selection', () => {
+  const state = emptyState();
+  const draft = addMission(state, { missionPaused: true, start: false, missionBudgetMs: 60_000 });
+  assert.equal(state.missionPaused, true);
+  assert.equal(draft.missionPaused, true);
+  assert.equal(state.agent.status, 'idle');
+  assert.equal(state.agent.runId, null);
+  assert.equal(state.benchmark.status, 'idle');
+  assert.equal(state.baseline.status, 'missing');
+  assert.equal(state.missionBudgetStartedAt, null);
+  assert.equal(state.iterationStats.roundBudget, null);
+  assert.equal(draft.status, 'ready');
+  const reloaded = normalizeMissionState(JSON.parse(JSON.stringify(state)));
+  assert.equal(reloaded.missionPaused, true);
+  assert.equal(activeMission(reloaded).missionPaused, true);
+  for (const input of [{}, { missionPaused: false }]) {
+    const legacy = addMission(reloaded, input);
+    assert.equal(legacy.missionPaused, false, 'omitted/false must retain legacy behavior');
+    assert.equal(reloaded.missionPaused, false, 'do not inherit the previous draft pause');
+    assert.equal(reloaded.missions.find((item) => item.id === draft.id).missionPaused, true);
+    selectMission(reloaded, draft.id);
+    assert.equal(reloaded.missionPaused, true);
+    assert.equal(activeMission(reloaded).missionPaused, true);
+    assert.equal(reloaded.missionBudgetStartedAt, null);
+  }
+});
+
+test('saved generic, strict-source and fixed-profile drafts cannot admit automatic work', async () => {
+  const attempts = [];
+  const effect = (name) => () => { attempts.push(name); throw new Error('Paused draft dispatched ' + name); };
+  const iteration = { startMainRound: effect('Agent'), startResearch: effect('Research'), startBaseline: effect('Baseline') };
+  const runtime = createRuntimeAdvanceService({
+    autopilot: { advance: effect('autopilot') }, advanceIteration, iteration,
+    reconcileWorkflowState: effect('reconcile'), releaseResources: effect('release'),
+  });
+  const context = createAutopilotContextService({
+    autoTick: '1', isFixedOperatorMission, selectCandidate: effect('candidate lookup'),
+  });
+  for (const input of [
+    { sourcePolicy: { mode: 'existing-source-project', strictZeroSource: false } },
+    { sourcePolicy: { strictZeroSource: true, webResearchEnabled: true } },
+    { operatorProfile: getFixedOperatorProfile('paged-mqa-logits-triton-v01') },
+  ]) {
+    const state = emptyState();
+    addMission(state, { ...input, missionPaused: true, start: false });
+    const before = structuredClone(state);
+    assert.equal(context.prepare(state).enabled, false);
+    assert.equal(runtime.canStartNewWork(state), false, 'pipeline must not start queue work');
+    for (let tick = 0; tick < 3; tick++) {
+      const result = await runtime.advance({ state });
+      assert.deepEqual(result.actions, { autopilot: 'none', iteration: 'paused' });
+      assert.equal(result.changed, false);
+      assert.equal((await advanceIteration(state, iteration)).action, 'paused');
+      assert.deepEqual(state, before, 'ticks cannot create budgets, runs or draft evidence');
+    }
+  }
+  assert.deepEqual(attempts, []);
 });
 
 test('Mission switching preserves each runtime projection and isolates mutable evidence', () => {
@@ -271,6 +387,36 @@ test('active Mission status preserves running, approval, failure, and completion
     state.knowledgeMaintenance.status = maintenanceStatus;
     selectMission(state, mission.id);
     assert.equal(activeMission(state).status, expected, `${agentStatus}/${loopStatus}/${stage}`);
+  }
+});
+
+test('agent-directed released generation completion projects completed without legacy publication', () => {
+  for (const scheduling of ['sync', 'async']) {
+    for (const [name, change, expected] of [
+      ['completed cap', () => {}, 'completed'],
+      ['legacy', (_state, mission) => { delete mission.iterationPolicy; }, 'ready'],
+      ['different completion', state => { state.iterationStats.loopStatusReason = 'plateau'; }, 'ready'],
+      ['loop still running', state => { state.iterationStats.loopStatus = 'running'; }, 'ready'],
+      ['pending validation', state => { state.iterationStats.pendingValidation = { candidateId: 'pending' }; }, 'blocked'],
+      ['pending human review', state => { state.iterationStats.pendingValidation = { candidateId: 'pending' }; state.iterationStats.loopStatus = 'needs_human'; }, 'needs_human'],
+      ['failed Agent', state => { state.agent.status = 'failed'; }, 'failed'],
+      ['approval', state => { state.agent.status = 'awaiting_approval'; }, 'awaiting_approval'],
+      ...['running', 'executing', 'cancel_requested'].map(status => [status, state => { state.agent.status = status; }, 'running']),
+    ]) {
+      const state = emptyState();
+      const mission = addMission(state, { iterationPolicy: { kind: 'agent-directed-v1', scheduling, maxInFlight: scheduling === 'sync' ? 1 : 2 } });
+      Object.assign(state, { stage: 'evidence', missionPaused: true, missionBudgetStartedAt: '2026-10-30T12:00:00Z' });
+      state.agent = { ...state.agent, status: 'completed', resourceRelease: { confirmed: true } };
+      Object.assign(state.iterationStats, { loopStatus: 'completed', loopStatusReason: 'generation_limit_reached',
+        candidateRuns: [{ pendingFeedback: { status: 'completed' }, benchmark: { resourceRelease: { confirmed: true } } }] });
+      change(state, mission);
+      const before = structuredClone(state);
+      selectMission(state, mission.id);
+      assert.equal(activeMission(state).status, expected, scheduling + '/' + name);
+      assert.deepEqual(state.iterationStats, before.iterationStats, 'projection does not create completion or feedback');
+      assert.equal(state.missionBudgetStartedAt, before.missionBudgetStartedAt);
+      assert.equal(state.missionPaused, true);
+    }
   }
 });
 
@@ -419,4 +565,123 @@ test('deleting an unlinked Project selects an active fallback, then an archive, 
   assert.equal(state.activeProjectId, null);
   assert.deepEqual(state.projects, []);
   assert.deepEqual(state.missions, []);
+});
+
+
+test('public round archive retains the submitted nondefault baseline null tolerance accepted by Gate', async () => {
+  const { spawnSync } = await import('node:child_process');
+  const { fileURLToPath } = await import('node:url');
+  const { createSemanticSnapshot, createSemanticTaskBinding, semanticSourceDigest } = await import('../client-runtime/semantic-snapshot.mjs');
+  const { buildBaselineEvidence, evaluateAcceptGate } = await import('../client-runtime/accept-gate.mjs');
+  const { completeCorrectness } = await import('../client-runtime/correctness-coverage.mjs');
+  const produce = spawnSync(process.env.OPERATOR_GPU_PYTHON || process.env.PYTHON || 'python', ['-I','-B','-c', `
+import importlib.util,json,sys
+spec=importlib.util.spec_from_file_location('round_null_tolerance_cpu',sys.argv[1]);base=importlib.util.module_from_spec(spec);spec.loader.exec_module(base)
+candidate=object();reference=object()
+def sample(module,torch,inputs,warmup,repeats,**opts):
+ value=65. if module is candidate else 64.
+ stats={'p50Us':value,'p95Us':value,'minUs':value,'maxUs':value,'samples':repeats,'warmup':warmup}
+ stats,settled,count=base._settle_measurements(lambda:stats,opts['settle_tolerance'],opts['max_settlements'])
+ return {**stats,'settled':settled,'settlements':count}
+base._benchmark_one=sample
+print(json.dumps(base._benchmark_inputs(candidate,None,[{'name':name,'inputs':None} for name in ('primary','small','boundary')],50,200,reference,settle_tolerance=.015625,max_settlements=8)))
+`, fileURLToPath(new URL('../tools/local-c500-runner.py',import.meta.url))], {encoding:'utf8',windowsHide:true,timeout:5000});
+  assert.equal(produce.status,0,produce.stderr || produce.error?.message);
+  const rows=JSON.parse(produce.stdout).map(row=>({...row,value:row.p50Us,environment:'CPU-contract',metric:'latency p50',unit:'us',correctness:completeCorrectness(24)}));
+  const matrix={environments:['CPU-contract'],correctnessCases:24,warmup:50,repeats:200,maxSettlements:8,settleTolerance:.015625,
+    testSpec:{schemaVersion:'operator-studio.test-spec/v1',correctness:{requestedCases:24},benchmark:{requiredProfiles:['primary','small','boundary'],primaryProfile:'primary'}}};
+  const oracle='def run(inputs): return inputs\n', sourceDigest=semanticSourceDigest(oracle);
+  const state=emptyState(), owner=addMission(state,{hardware:['CPU-contract'],goal:'latency below 100 us',testMatrix:matrix});
+  state.testMatrix=structuredClone(matrix);owner.testMatrix=structuredClone(matrix);
+  owner.baseline={oracleRunPy:oracle,source:{authority:'user-provided',path:'oracle.py',expandedSingleFile:true}};
+  owner.semanticSnapshot=freezeSemanticSnapshot(createSemanticSnapshot({mission:owner}));
+  const semantic=createSemanticTaskBinding(owner.semanticSnapshot,{testSpec:matrix.testSpec,oracleDigest:sourceDigest,baselineDigest:sourceDigest});
+  const pkg={admissionId:semanticSourceDigest('cpu-admission'),packageDigest:semanticSourceDigest('cpu-package'),environmentDigest:semanticSourceDigest('cpu-environment'),acceptanceDigest:semanticSourceDigest('cpu-acceptance'),workspaceId:owner.id};
+  state.agent={status:'completed',runId:'cpu-generation',missionId:owner.id,goal:owner.goal,resourceRelease:{confirmed:true}};
+  state.baseline={required:true,kind:'pytorch_reference',status:'missing',source:owner.baseline.source,oracleRunPy:oracle};
+  state.benchmark={status:'complete',purpose:'baseline',runId:'cpu-null-run',testTaskId:'cpu-null-queue',remoteTaskId:'cpu-null-task',
+    candidate:{id:'cpu-baseline',digest:sourceDigest,sourceRunId:'cpu-generation'},matrix:structuredClone(matrix),semanticBinding:semantic,executionPackage:pkg,
+    completedAt:'2026-10-19T06:00:00.000Z'};
+  const reading={status:'completed',semanticBinding:structuredClone(semantic),executionPackage:structuredClone(pkg),
+    environment:{source:'CPU-contract',liveHardware:false,simulated:true,publishable:false},correctness:completeCorrectness(24),benchmark:rows,
+    measurementBinding:{candidateSourceDigest:sourceDigest,oracleDigest:sourceDigest,
+      binding:{candidateDigest:sourceDigest,runId:'cpu-null-run',taskId:'cpu-null-task',sourceRunId:'cpu-generation',semanticDigest:semantic.semanticDigest},
+      benchmarkEntrypoints:{candidate:'run',reference:'run',sharedInputs:true}}};
+  state.benchmark.result=reading;
+  const baselineEvidence=buildBaselineEvidence(state,reading);
+  assert.equal(baselineEvidence.comparisonUsable,true);
+  state.baseline={...state.baseline,status:'complete',evidence:baselineEvidence};
+  const gate=evaluateAcceptGate(state,reading), comparisons=gate.decision.benchmark.comparisons;
+  assert.equal(gate.rules.find(rule=>rule.id==='performance.comparable').passed,true);
+  assert.ok(comparisons.every(item=>item.usable && item.candidateOverReference===1.015625));
+  const fixedDefault=structuredClone(state);fixedDefault.benchmark.matrix.settleTolerance=.02;
+  assert.ok(evaluateAcceptGate(fixedDefault,fixedDefault.benchmark.result).decision.benchmark.comparisons.every(item=>item.reason==='paired_baseline_tolerance_conflict'),
+    'the same receipt cannot override a submitted .02 contract');
+  const originalRows=structuredClone(reading.benchmark), originalMatrix=structuredClone(state.benchmark.matrix);
+  const domain=createMissionProjectState({rootDir:'',workspaceDir:'',workspaceDirForMission:id=>`memory/${id}`,missionSourceDirFor:id=>`memory/${id}/sources`});
+  domain.resetMissionRunState(state,'next CPU round');
+  const facts=state.iterationStats.roundFacts.benchmark;
+  assert.deepEqual(facts.profiles.map(item=>item.comparison),comparisons,
+    'public archive must use the same source/semantic/package/submitted-matrix facts as Gate');
+  assert.deepEqual(state.runHistory[0].benchmark.result.benchmark,originalRows);
+  assert.deepEqual(state.runHistory[0].benchmark.matrix,originalMatrix);
+  assert.ok(facts.profiles.every(item=>item.comparison.usable && item.comparison.reason===null));
+});
+
+
+test('Project knowledge access is explicit version guarded and cannot grant private materials', () => {
+  const domain = createMissionProjectState({ rootDir: 'knowledge-root', workspaceDir: 'knowledge-workspaces',
+    workspaceDirForMission: id => 'knowledge-workspaces/' + id, missionSourceDirFor: id => 'knowledge-sources/' + id });
+  const state = emptyState();
+  const own = domain.createProject(state, { repository: 'knowledge-owner' });
+  const shared = domain.createProject(state, { repository: 'knowledge-source' });
+  const archived = domain.createProject(state, { repository: 'knowledge-archived' });
+  archived.status = 'archived';
+  const oldOwn = JSON.stringify(own);
+  assert.equal(Object.hasOwn(own, 'knowledgeAccess'), false);
+  assert.deepEqual(domain.readProjectKnowledgeAccess(state, own.id), { allowedProjectIds: [] });
+  assert.equal(JSON.stringify(own), oldOwn);
+  for (const value of [null, [], {}, { allowedProjectIds: [shared.id], verified: true }, { allowedProjectIds: [own.id] },
+    { allowedProjectIds: [shared.id, shared.id] }, { allowedProjectIds: ['not-registered'] }, { allowedProjectIds: [archived.id] },
+    { allowedProjectIds: ['../escape'] }]) {
+    const before = structuredClone(state);
+    assert.throws(() => domain.updateProject(state, own.id, { name: 'must-not-apply', knowledgeAccess: value, expectedUpdatedAt: own.updatedAt }),
+      error => error.code === 'PROJECT_KNOWLEDGE_ACCESS_INVALID' && error.status === 400);
+    assert.deepEqual(state, before);
+  }
+  for (const expectedUpdatedAt of [undefined, null, 'stale-clock']) {
+    const before = structuredClone(state);
+    assert.throws(() => domain.updateProject(state, own.id, { name: 'must-not-apply', knowledgeAccess: { allowedProjectIds: [shared.id] }, expectedUpdatedAt }),
+      error => error.code === 'PROJECT_KNOWLEDGE_ACCESS_CONFLICT' && error.status === 409);
+    assert.deepEqual(state, before);
+  }
+  const missions = JSON.stringify(state.missions);
+  own.updatedAt = '2099-01-01T00:00:00.000Z'; // A config clock must advance even inside one wall-clock millisecond.
+  const beforeSettings = own.updatedAt;
+  domain.updateProject(state, own.id, { knowledgeAccess: { allowedProjectIds: [shared.id] }, expectedUpdatedAt: beforeSettings });
+  assert.ok(Date.parse(own.updatedAt) > Date.parse(beforeSettings));
+  const committedSettings = JSON.stringify(state);
+  assert.throws(() => domain.updateProject(state, own.id, { knowledgeAccess: { allowedProjectIds: [] }, expectedUpdatedAt: beforeSettings }),
+    error => error.code === 'PROJECT_KNOWLEDGE_ACCESS_CONFLICT' && error.status === 409);
+  assert.equal(JSON.stringify(state), committedSettings);
+  assert.deepEqual(own.knowledgeAccess, { allowedProjectIds: [shared.id] });
+  assert.deepEqual(domain.readProjectKnowledgeAccess(state, own.id), { allowedProjectIds: [shared.id] });
+  assert.equal(JSON.stringify(state.missions), missions);
+  const configBytes = JSON.stringify(own.knowledgeAccess);
+  shared.status = 'archived';
+  assert.deepEqual(domain.readProjectKnowledgeAccess(state, own.id), { allowedProjectIds: [] });
+  assert.equal(JSON.stringify(own.knowledgeAccess), configBytes);
+  shared.status = 'active';
+  assert.deepEqual(domain.readProjectKnowledgeAccess(state, own.id), { allowedProjectIds: [shared.id] });
+  state.projects = state.projects.filter(item => item.id !== shared.id);
+  assert.deepEqual(domain.readProjectKnowledgeAccess(state, own.id), { allowedProjectIds: [] });
+  assert.equal(JSON.stringify(own.knowledgeAccess), configBytes);
+  own.knowledgeAccess = { allowedProjectIds: ['../bad'] };
+  const corruptBytes = JSON.stringify(state);
+  assert.throws(() => domain.readProjectKnowledgeAccess(state, own.id), error => error.code === 'PROJECT_KNOWLEDGE_ACCESS_INVALID' && error.status === 409);
+  assert.equal(JSON.stringify(state), corruptBytes);
+  const restored = emptyState(), original = JSON.stringify(restored);
+  assert.throws(() => domain.createProject(restored, { repository: 'new-knowledge-project', knowledgeAccess: { allowedProjectIds: ['not-registered'] } }),
+    error => error.code === 'PROJECT_KNOWLEDGE_ACCESS_INVALID');
+  assert.equal(JSON.stringify(restored), original);
 });

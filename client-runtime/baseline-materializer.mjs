@@ -1,16 +1,24 @@
+import { assertPerformanceBaseline, performanceBaselineImportRoots, PERFORMANCE_BASELINE_POLICY } from './performance-baseline.mjs';
+
 const REQUIRED_FUNCTIONS = ['get_inputs', 'run', 'reference'];
 const GENERATED_TEST_FUNCTIONS = ['get_test_cases', 'get_benchmark_inputs'];
 
 const hasFunction = (runPy, name) => new RegExp(`(^|\\n)def\\s+${name}\\s*\\(`).test(String(runPy || ''));
 
-export function validateBaselineRunPy(runPy, { allowExternalImports = false, requireGeneratedTests = false } = {}) {
+export function validateBaselineRunPy(runPy, { allowExternalImports = false, requireGeneratedTests = false, source, report } = {}) {
   const text = String(runPy || '');
   const requiredFunctions = requireGeneratedTests ? [...REQUIRED_FUNCTIONS, ...GENERATED_TEST_FUNCTIONS] : REQUIRED_FUNCTIONS;
   const missing = requiredFunctions.filter((name) => !hasFunction(text, name));
   const banned = [];
-  if (/^\s*import\s+flashinfer\b|^\s*from\s+flashinfer\b/m.test(text)) banned.push('flashinfer');
+  const extraImports = performanceBaselineImportRoots(source, report);
+  if (!extraImports.includes('flashinfer') && /^\s*import\s+flashinfer\b|^\s*from\s+flashinfer\b/m.test(text)) banned.push('flashinfer');
   if (/optimized_candidate|candidate_patch|apply_candidate/i.test(text)) banned.push('candidate');
-  if (!allowExternalImports && /^\s*(?:from|import)\s+(?!torch\b|math\b|typing\b|itertools\b|functools\b|operator\b|collections\b)/m.test(text)) banned.push('undeclared-import');
+  // This exact compiler directive imports no runtime dependency. Do not
+  // whitelist __future__: other names, aliases or appended statements still
+  // reach the original import guard, and the supplied source is never rewritten.
+  const importText = text.replace(/^from[ \t]+__future__[ \t]+import[ \t]+annotations[ \t]*(?:#[^\r\n]*)?\r?$/gm, '');
+  const imports = ['torch', 'math', 'typing', 'itertools', 'functools', 'operator', 'collections', ...extraImports];
+  if (!allowExternalImports && new RegExp(`^\\s*(?:from|import)\\s+(?!(?:${imports.join('|')})\\b)`, 'm').test(importText)) banned.push('undeclared-import');
   return {
     ok: missing.length === 0 && banned.length === 0,
     missing,
@@ -123,6 +131,7 @@ export function materializeBaselineSource({ mission = {}, source = {}, matrix = 
   const validation = validateBaselineRunPy(generatedRunPy, {
     allowExternalImports: false,
     requireGeneratedTests: matrix.testSpec?.schemaVersion === 'operator-studio.test-spec/v1',
+    source, report: agentResult?.report || (source.performanceBaseline ? { performanceBaseline: source.performanceBaseline } : null),
   });
   if (!validation.ok) {
     const error = new Error(`Materialized baseline run.py 未通过结构校验：missing=${validation.missing.join(',') || '-'} banned=${validation.banned.join(',') || '-'}`);
@@ -131,16 +140,25 @@ export function materializeBaselineSource({ mission = {}, source = {}, matrix = 
     error.details = validation;
     throw error;
   }
+  const performanceBaseline = assertPerformanceBaseline({ source, runPy: generatedRunPy,
+    report: agentResult?.report || (source.performanceBaseline ? { performanceBaseline: source.performanceBaseline } : null) });
+  const materializedSource = normalizeMaterializedSource({ ...source,
+    ...(performanceBaseline && source.performanceBaselinePolicy === PERFORMANCE_BASELINE_POLICY ? { performanceBaseline } : {}) });
   return {
     kind: 'pytorch_reference',
     runPy: generatedRunPy,
     runPySource: mode,
-    source: normalizeMaterializedSource(source),
+    source: materializedSource,
     report: {
       schemaVersion: 'operator-studio.baseline-materialization/v1',
       materializer: 'baseline-materializer/v1',
       mode,
-      source: normalizeMaterializedSource(source),
+      ...(performanceBaseline ? { performanceBaseline } : {}),
+      ...(performanceBaseline && source.performanceBaselinePolicy === PERFORMANCE_BASELINE_POLICY
+        && agentResult?.report && !Object.hasOwn(agentResult.report, 'performanceBaseline')
+        && !source.performanceBaseline
+        ? { performanceBaselineRecovery: { source: 'frozen-selection-canonical-block', originalReportPreserved: true } } : {}),
+      source: materializedSource,
       validation,
       testSpec: agentResult?.report?.testSpec || matrix.testSpec || null,
       sourceFiles: agentResult?.report?.sourceFiles || [],
@@ -152,3 +170,4 @@ export function materializeBaselineSource({ mission = {}, source = {}, matrix = 
     },
   };
 }
+

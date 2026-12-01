@@ -1,0 +1,490 @@
+{
+  "schema": "operator-studio.cold-start-source-manifest/v1",
+  "recordedAt": "2026-10-22T09:14:46.820Z",
+  "summary": "Locally authored source-linked guidance; machine review grants no execution or performance evidence.",
+  "importOrder": [
+    {
+      "group": "metax",
+      "path": "docs/knowledge/cold-start-metax.json",
+      "entries": 7
+    },
+    {
+      "group": "triton",
+      "path": "docs/knowledge/cold-start-triton.json",
+      "entries": 3
+    },
+    {
+      "group": "cutlass",
+      "path": "docs/knowledge/cold-start-cutlass.json",
+      "entries": 4
+    },
+    {
+      "group": "kernelwiki",
+      "path": "docs/knowledge/cold-start-kernelwiki.json",
+      "entries": 3
+    },
+    {
+      "group": "pointwise",
+      "path": "docs/knowledge/cold-start-pointwise.json",
+      "entries": 5
+    }
+  ],
+  "sources": [
+    {
+      "reference": "https://github.com/MetaX-MACA/mcoplib/blob/1089e4bafb1096cc1faf41dc683b2d35ca577a15/README.md",
+      "version": "git:1089e4bafb1096cc1faf41dc683b2d35ca577a15",
+      "digest": "a77771358793f8d918785a5f5ce5be330f07470fadf4bfc26fe6c6b7e1585dd1",
+      "retrievedAt": "2026-10-22T09:03:14Z",
+      "license": "Apache-2.0",
+      "limitations": [
+        "固定main快照，不代表最新稳定发行版；MACA、PyTorch和算子ABI须按实际构建身份核对。"
+      ]
+    },
+    {
+      "reference": "https://github.com/MetaX-MACA/mcoplib/blob/1089e4bafb1096cc1faf41dc683b2d35ca577a15/LICENSE",
+      "version": "git:1089e4bafb1096cc1faf41dc683b2d35ca577a15",
+      "digest": "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4",
+      "retrievedAt": "2026-10-22T09:03:14Z",
+      "license": "Apache-2.0",
+      "limitations": [
+        "仅核实仓库许可文本；保留版权、许可和适用NOTICE，不代表硬件验证或产品发布授权。"
+      ]
+    },
+    {
+      "reference": "https://github.com/MetaX-MACA/mcoplib/blob/1089e4bafb1096cc1faf41dc683b2d35ca577a15/kernel/rms_norm_vllm.cuh",
+      "version": "git:1089e4bafb1096cc1faf41dc683b2d35ca577a15",
+      "digest": "73d2ec03447b1113b00ea6492355aa72998da60255ca5c29682ce04b9987e71e",
+      "retrievedAt": "2026-10-22T09:03:14Z",
+      "license": "Apache-2.0",
+      "limitations": [
+        "仅核实源码；vectorized::compute_rms明确要求hidden_size是4的倍数。未证明当前宿主dispatch、目标编译器或C500执行适用。"
+      ]
+    },
+    {
+      "reference": "https://github.com/MetaX-MACA/mcoplib/blob/1089e4bafb1096cc1faf41dc683b2d35ca577a15/benchmark/runners/mcoplib_mxbenchmark_rms_norm_runners.py",
+      "version": "git:1089e4bafb1096cc1faf41dc683b2d35ca577a15",
+      "digest": "7c177b2b09d3abfde33ca87ed504ccf2f42fb2f9d55fba9244aecd69fff31468",
+      "retrievedAt": "2026-10-22T09:03:14Z",
+      "license": "Apache-2.0",
+      "limitations": [
+        "存在float累积、乘rsqrt的参考和公共check_diff调用；未执行。随机输入/CosSim不能代替项目独立oracle和完整固定矩阵。"
+      ]
+    },
+    {
+      "reference": "https://github.com/MetaX-MACA/mcoplib/blob/1089e4bafb1096cc1faf41dc683b2d35ca577a15/unit_test/test_rms_norm.py",
+      "version": "git:1089e4bafb1096cc1faf41dc683b2d35ca577a15",
+      "digest": "7dbb825b5a4b1f6aa7412e9ded6087b15cc251530d3c576fb812efabd00fe441",
+      "retrievedAt": "2026-10-22T09:03:14Z",
+      "license": "Apache-2.0",
+      "limitations": [
+        "参考函数先计算rsqrt后用除法，与通常RMSNorm数学式不符；作为源质量警示保留，禁止直接当独立oracle。"
+      ]
+    },
+    {
+      "reference": "https://github.com/MetaX-MACA/mcoplib/blob/1089e4bafb1096cc1faf41dc683b2d35ca577a15/kernel/fused_rope_kernel.h",
+      "version": "git:1089e4bafb1096cc1faf41dc683b2d35ca577a15",
+      "digest": "f0ca6282dccab4b097d5cd5c67d304ed38940dd7931830aa2dcfe960df7b32ce",
+      "retrievedAt": "2026-10-22T09:03:14Z",
+      "license": "Apache-2.0",
+      "limitations": [
+        "源码按前后半向量配对、向量搬运Q/K；不能直接替代interleaved配对。具体shape、对齐、尾部及目标指令支持均未实测。"
+      ]
+    },
+    {
+      "reference": "https://github.com/MetaX-MACA/mcoplib/blob/1089e4bafb1096cc1faf41dc683b2d35ca577a15/benchmark/runners/mcoplib_mxbenchmark_fused_rope_fwd_runners.py",
+      "version": "git:1089e4bafb1096cc1faf41dc683b2d35ca577a15",
+      "digest": "77f2189ab8cbb3f09ee2e19e9b1074b5da91e7177871e8e7933e9289117030d1",
+      "retrievedAt": "2026-10-22T09:03:14Z",
+      "license": "Apache-2.0",
+      "limitations": [
+        "参考显式split-half、cos/sin索引及其余QKV拼回，公共check_diff为CosSim；未取得该固定提交的C500执行回执。"
+      ]
+    },
+    {
+      "reference": "https://github.com/MetaX-MACA/mcoplib/blob/1089e4bafb1096cc1faf41dc683b2d35ca577a15/benchmark/runners/mcoplib_mxbenchmark_fused_add_rms_norm_runners.py",
+      "version": "git:1089e4bafb1096cc1faf41dc683b2d35ca577a15",
+      "digest": "b788587f0924797dc14f83a9c6fcc8addb47db8fe865c7b68f3bd6390ac04774",
+      "retrievedAt": "2026-10-22T09:03:14Z",
+      "license": "Apache-2.0",
+      "limitations": [
+        "上游验证比较归一化后的inp，未单独验证写回residual；没有本项目实测或性能结论。"
+      ]
+    },
+    {
+      "reference": "https://github.com/MetaX-MACA/mcoplib/blob/1089e4bafb1096cc1faf41dc683b2d35ca577a15/benchmark/runners/mcoplib_mxbenchmark_dynamic_scaled_int8_quant_runners.py",
+      "version": "git:1089e4bafb1096cc1faf41dc683b2d35ca577a15",
+      "digest": "c6461a3b64db15080781c40e4237d4a9448deb2174a743242d3312964085fa2b",
+      "retrievedAt": "2026-10-22T09:03:14Z",
+      "license": "Apache-2.0",
+      "limitations": [
+        "上游用候选返回scales构造参考，不能独立证明scale计算正确；输入类型在该runner固定float16，输出int8，未执行。"
+      ]
+    },
+    {
+      "reference": "https://github.com/MetaX-MACA/mcoplib/blob/1089e4bafb1096cc1faf41dc683b2d35ca577a15/benchmark/runners/mcoplib_mxbenchmark_silu_and_mul_quant_runners.py",
+      "version": "git:1089e4bafb1096cc1faf41dc683b2d35ca577a15",
+      "digest": "1d2740bc86d8aa03ccec55258a744718b1853fb5f8fb08f0dadfd23726621542",
+      "retrievedAt": "2026-10-22T09:03:14Z",
+      "license": "Apache-2.0",
+      "limitations": [
+        "上游存在BF16到float8参考和5e-3余弦距离放行分支；此代码不证明C500原生FP8支持或本项目固定精度资格。"
+      ]
+    },
+    {
+      "reference": "https://github.com/MetaX-MACA/mcoplib/blob/1089e4bafb1096cc1faf41dc683b2d35ca577a15/benchmark/README.md",
+      "version": "git:1089e4bafb1096cc1faf41dc683b2d35ca577a15",
+      "digest": "9dc74c55b7aa0f0c1c5557b38cc37de4d5de8e1eae26f4f85e56847d2776e993",
+      "retrievedAt": "2026-10-22T09:03:14Z",
+      "license": "Apache-2.0",
+      "limitations": [
+        "文档描述精度、计时与CSV基准流程；示例输出不是该提交的执行回执。部分失败分类以同提交实际Python源码为准。"
+      ]
+    },
+    {
+      "reference": "https://github.com/MetaX-MACA/mcoplib/blob/1089e4bafb1096cc1faf41dc683b2d35ca577a15/benchmark/mcoplib_mxbenchmark_op_wrapper.py",
+      "version": "git:1089e4bafb1096cc1faf41dc683b2d35ca577a15",
+      "digest": "8981a8b794d03242f73f7db014ac881d96745163b6e2df2541a2e62c51136b69",
+      "retrievedAt": "2026-10-22T09:03:14Z",
+      "license": "Apache-2.0",
+      "limitations": [
+        "公共check_diff采用余弦相似度，默认阈值0.999999；不能据此覆盖项目atol/rtol、特殊值和每case判定。"
+      ]
+    },
+    {
+      "reference": "https://github.com/MetaX-MACA/mcoplib/blob/1089e4bafb1096cc1faf41dc683b2d35ca577a15/benchmark/mcoplib_mxbenchmark_ops.py",
+      "version": "git:1089e4bafb1096cc1faf41dc683b2d35ca577a15",
+      "digest": "053d17adbc94a3a2d7963a1a5c79ec70e6cb21812f80e12260d074fd035d00a6",
+      "retrievedAt": "2026-10-22T09:03:14Z",
+      "license": "Apache-2.0",
+      "limitations": [
+        "实际verification异常或失败会os._exit(0)；退出0不能独立证明精度通过。没有运行这个外部程序。"
+      ]
+    },
+    {
+      "reference": "https://github.com/MetaX-MACA/mcoplib/blob/1089e4bafb1096cc1faf41dc683b2d35ca577a15/benchmark/testall.py",
+      "version": "git:1089e4bafb1096cc1faf41dc683b2d35ca577a15",
+      "digest": "683ababd3f0d90412a8c7ee192b3bbf61647a4c6da11467622a802c25c3b1b98",
+      "retrievedAt": "2026-10-22T09:03:14Z",
+      "license": "Apache-2.0",
+      "limitations": [
+        "实际分类可将非零退出、verification fatal、无baseline或缺结果记为SKIPPED；汇总exit0不等于全部case已测通过。没有运行该脚本。"
+      ]
+    },
+    {
+      "reference": "https://github.com/MetaX-MACA/mcTlass/blob/3d125cdd2ae265d6f76c5f5ac3d2cadcd2bfb47d/README_MX.md",
+      "version": "git:3d125cdd2ae265d6f76c5f5ac3d2cadcd2bfb47d",
+      "digest": "90b843fba170a9fde0197439674f3b71da563bd52de9aa6b5e8d9e590f34eb0d",
+      "retrievedAt": "2026-10-22T09:03:14Z",
+      "license": "BSD-3-Clause",
+      "limitations": [
+        "ref为2.20.2，README内部历史版本文字较旧；不当作发行日期或C500性能资格。"
+      ]
+    },
+    {
+      "reference": "https://github.com/MetaX-MACA/mcTlass/blob/3d125cdd2ae265d6f76c5f5ac3d2cadcd2bfb47d/LICENSE.txt",
+      "version": "git:3d125cdd2ae265d6f76c5f5ac3d2cadcd2bfb47d",
+      "digest": "4114c2a6483c12a9bb0cc3f0f4e92dae9e93246188d993e055f9c7aff325ad43",
+      "retrievedAt": "2026-10-22T09:03:14Z",
+      "license": "BSD-3-Clause",
+      "limitations": [
+        "保留MetaX/NVIDIA版权、三条许可条件和免责声明；许可不证明优化收益。"
+      ]
+    },
+    {
+      "reference": "https://github.com/MetaX-MACA/mcTlass/blob/3d125cdd2ae265d6f76c5f5ac3d2cadcd2bfb47d/include/mctlass/gemm/threadblock/mma_multistage.h",
+      "version": "git:3d125cdd2ae265d6f76c5f5ac3d2cadcd2bfb47d",
+      "digest": "0b7bf1e75011279b6c1ecf6a14f012be9956b06448bc386581ea397f52995808",
+      "retrievedAt": "2026-10-22T09:03:14Z",
+      "license": "BSD-3-Clause",
+      "limitations": [
+        "文件含具体MetaX builtin、crosswise布局和stage同步协议；未找到该提交绑定C500型号/版本的公开执行状态或性能回执。"
+      ]
+    },
+    {
+      "reference": "https://github.com/MetaX-MACA/mcTriton/blob/7dd407c26568fceaca44cb894138e5202d369805/README.md",
+      "version": "git:7dd407c26568fceaca44cb894138e5202d369805",
+      "digest": "82a3029dc001b38cd9c28a355c98170259f29c216b81aef322c9bda69c5441ed",
+      "retrievedAt": "2026-10-22T09:03:14Z",
+      "license": "MIT",
+      "limitations": [
+        "固定公开3.0分支快照，非最新release声明；README要求MACA及metax_llvm，不能仅由包名推断目标适用。"
+      ]
+    },
+    {
+      "reference": "https://github.com/MetaX-MACA/mcTriton/blob/7dd407c26568fceaca44cb894138e5202d369805/LICENSE",
+      "version": "git:7dd407c26568fceaca44cb894138e5202d369805",
+      "digest": "21455e6234d0e2a352bed437ff8fac1f0b02ab954165377f9cf7c9c18ff4ce6b",
+      "retrievedAt": "2026-10-22T09:03:14Z",
+      "license": "MIT",
+      "limitations": [
+        "保留原版权和MIT许可；不授予硬件证据或产品发布资格。"
+      ]
+    },
+    {
+      "reference": "https://github.com/MetaX-MACA/mcTriton/blob/7dd407c26568fceaca44cb894138e5202d369805/maca_tools/build_triton.sh",
+      "version": "git:7dd407c26568fceaca44cb894138e5202d369805",
+      "digest": "1cafa8bea5ea8a4f554d8f7ab77017b9cabe056f0b423800fab9d4630bb5345d",
+      "retrievedAt": "2026-10-22T09:03:14Z",
+      "license": "MIT",
+      "limitations": [
+        "构建脚本设置LLVM_SYSPATH；本轮未运行构建、安装或模型/GPU。"
+      ]
+    },
+    {
+      "reference": "https://github.com/MetaX-MACA/mcTriton/blob/7dd407c26568fceaca44cb894138e5202d369805/python/setup.py",
+      "version": "git:7dd407c26568fceaca44cb894138e5202d369805",
+      "digest": "fd9a97b6b9f9577fcaccbad5c0025bef23dcb22f8521a9d421c49e98401a5327",
+      "retrievedAt": "2026-10-22T09:03:14Z",
+      "license": "MIT",
+      "limitations": [
+        "源码按MACA_PATH下ld.lld主版本选择配套开关；这是构建选择，不是完整Python/LLVM/MACA ABI兼容矩阵。"
+      ]
+    },
+    {
+      "reference": "https://github.com/MetaX-MACA/mcTriton/blob/7dd407c26568fceaca44cb894138e5202d369805/python/test/unit/runtime/test_driver.py",
+      "version": "git:7dd407c26568fceaca44cb894138e5202d369805",
+      "digest": "b2638b489f98325c78789ec91f7f62d396234771db80f48e7c1995d582f82415",
+      "retrievedAt": "2026-10-22T09:03:14Z",
+      "license": "MIT",
+      "limitations": [
+        "运行时测试代码存在；固定提交无已发布commit status/check run，本轮未执行，不标C500通过。"
+      ]
+    },
+    {
+      "reference": "https://github.com/MetaX-MACA/mcTriton/blob/7dd407c26568fceaca44cb894138e5202d369805/python/test/unit/operators/test_matmul.py",
+      "version": "git:7dd407c26568fceaca44cb894138e5202d369805",
+      "digest": "030710d23a2bb7b210d271f7374b3436e7b07da7bce107763facf6f6b9f15b76",
+      "retrievedAt": "2026-10-22T09:03:14Z",
+      "license": "MIT",
+      "limitations": [
+        "存在torch.matmul对照和assert_close；测试代码存在不等于在C500运行通过，也不证明性能收益。"
+      ]
+    },
+    {
+      "reference": "https://github.com/MetaX-MACA/mcoplib/blob/1089e4bafb1096cc1faf41dc683b2d35ca577a15/benchmark/statistics/mcoplib_ops_performance_C500.csv",
+      "version": "git:1089e4bafb1096cc1faf41dc683b2d35ca577a15",
+      "digest": "ccd2770b6076c4ee73dee2c797e360cd63978522e70514bd3092f8fea1b37abd",
+      "retrievedAt": "2026-10-22T09:14:46.820Z",
+      "license": "Apache-2.0",
+      "limitations": [
+        "上游C500记录；精度标准、完整软件环境和原始执行回执未在本项目复现。",
+        "部分行的GPU Time字段含形状文本，保留字段错误，不修补或生成性能结论。"
+      ]
+    },
+    {
+      "key": "triton-matmul",
+      "repo": "triton-lang/triton",
+      "commit": "c1641abbb17a80b8c9cad1fa05b4c70d6ac260ab",
+      "path": "python/tutorials/03-matrix-multiplication.py",
+      "license": "MIT",
+      "reference": "https://github.com/triton-lang/triton/blob/c1641abbb17a80b8c9cad1fa05b4c70d6ac260ab/python/tutorials/03-matrix-multiplication.py",
+      "retrievedAt": "2026-10-22",
+      "version": "git:c1641abbb17a80b8c9cad1fa05b4c70d6ac260ab",
+      "digest": "f88a9506694c58d483ad3cdb4aa672c23df0300803bcfaca13b9396184825008",
+      "bytes": 19370,
+      "verification": "upstream-source-read; project-execution-not-performed"
+    },
+    {
+      "key": "triton-softmax",
+      "repo": "triton-lang/triton",
+      "commit": "c1641abbb17a80b8c9cad1fa05b4c70d6ac260ab",
+      "path": "python/tutorials/02-fused-softmax.py",
+      "license": "MIT",
+      "reference": "https://github.com/triton-lang/triton/blob/c1641abbb17a80b8c9cad1fa05b4c70d6ac260ab/python/tutorials/02-fused-softmax.py",
+      "retrievedAt": "2026-10-22",
+      "version": "git:c1641abbb17a80b8c9cad1fa05b4c70d6ac260ab",
+      "digest": "4dbf82027df6149efaec19569e5b10b4c7600f53d4041dedc315a86c75b9141e",
+      "bytes": 9964,
+      "verification": "upstream-source-read; project-execution-not-performed"
+    },
+    {
+      "key": "triton-layernorm",
+      "repo": "triton-lang/triton",
+      "commit": "c1641abbb17a80b8c9cad1fa05b4c70d6ac260ab",
+      "path": "python/tutorials/05-layer-norm.py",
+      "license": "MIT",
+      "reference": "https://github.com/triton-lang/triton/blob/c1641abbb17a80b8c9cad1fa05b4c70d6ac260ab/python/tutorials/05-layer-norm.py",
+      "retrievedAt": "2026-10-22",
+      "version": "git:c1641abbb17a80b8c9cad1fa05b4c70d6ac260ab",
+      "digest": "241f9f74e2f18567b26f3b4cf9b9873ae859150ccd10976d65d38fe24896d1d2",
+      "bytes": 15924,
+      "verification": "upstream-source-read; project-execution-not-performed"
+    },
+    {
+      "key": "cutlass-gemm",
+      "repo": "NVIDIA/cutlass",
+      "commit": "91843b71d90737e0a9b86f7d9df213cff5a3526f",
+      "path": "media/docs/cpp/efficient_gemm.md",
+      "license": "BSD-3-Clause",
+      "reference": "https://github.com/NVIDIA/cutlass/blob/91843b71d90737e0a9b86f7d9df213cff5a3526f/media/docs/cpp/efficient_gemm.md",
+      "retrievedAt": "2026-10-22",
+      "version": "git:91843b71d90737e0a9b86f7d9df213cff5a3526f",
+      "digest": "44003151268090f0f1c3be9518164ec33eb04a030c9ed731a408f2f94886aaa5",
+      "bytes": 20550,
+      "verification": "upstream-source-read; project-execution-not-performed"
+    },
+    {
+      "key": "cutlass-profiler",
+      "repo": "NVIDIA/cutlass",
+      "commit": "91843b71d90737e0a9b86f7d9df213cff5a3526f",
+      "path": "media/docs/cpp/profiler.md",
+      "license": "BSD-3-Clause",
+      "reference": "https://github.com/NVIDIA/cutlass/blob/91843b71d90737e0a9b86f7d9df213cff5a3526f/media/docs/cpp/profiler.md",
+      "retrievedAt": "2026-10-22",
+      "version": "git:91843b71d90737e0a9b86f7d9df213cff5a3526f",
+      "digest": "ee9eb83ddca57ae8d86c5a60c648c5cc63a4b30ebdf5b34a19faca3aa2c985bd",
+      "bytes": 47833,
+      "verification": "upstream-source-read; project-execution-not-performed"
+    },
+    {
+      "reference": "https://github.com/mit-han-lab/KernelWiki/blob/b6b4301f15e8ce6955a56776690643ce5db369e6/wiki/techniques/vectorized-loads.md",
+      "version": "b6b4301f15e8ce6955a56776690643ce5db369e6",
+      "digest": "c6dab2b80866c9821ad539ac36b2b407b219a7a045d1b01324506c10602abe08",
+      "retrievedAt": "2026-10-22T09:01:21Z",
+      "license": {
+        "repositoryLicense": "MIT",
+        "copyright": "Copyright (c) 2026 hanlab",
+        "reference": "https://github.com/mit-han-lab/KernelWiki/blob/b6b4301f15e8ce6955a56776690643ce5db369e6/LICENSE",
+        "digest": "84aab57158a914f448b38d8be29dd842b634a08c192d844f416a256beed4ae94",
+        "limitations": "仓库根 LICENSE 为 MIT；README 同时声明 Wiki 总结是引用上游 PR、博客、文档的派生内容。保留原来源和许可说明，不推定根 MIT 覆盖全部上游材料，不据此授予共享或本项目发布权。"
+      },
+      "limitations": [
+        "原页 confidence=source-reported；reproducibility=snippet。不是 verified 或 benchmarked，也不代表本项目执行、实测或收益。",
+        "原页明确架构 SM90/SM100；具体 dtype、shape、软件版本及收益没有由本草案补齐。禁止将 NVIDIA 编译参数或设备资源直接迁移到 MetaX C500、昇腾或 CPU。"
+      ]
+    },
+    {
+      "reference": "https://github.com/mit-han-lab/KernelWiki/blob/b6b4301f15e8ce6955a56776690643ce5db369e6/wiki/techniques/register-budgeting.md",
+      "version": "b6b4301f15e8ce6955a56776690643ce5db369e6",
+      "digest": "b8b266c37a6e7911944c1f02e12da8c429599b81e721dc3f2ebd5555ae9b0ae1",
+      "retrievedAt": "2026-10-22T09:01:21Z",
+      "license": {
+        "repositoryLicense": "MIT",
+        "copyright": "Copyright (c) 2026 hanlab",
+        "reference": "https://github.com/mit-han-lab/KernelWiki/blob/b6b4301f15e8ce6955a56776690643ce5db369e6/LICENSE",
+        "digest": "84aab57158a914f448b38d8be29dd842b634a08c192d844f416a256beed4ae94",
+        "limitations": "仓库根 LICENSE 为 MIT；README 同时声明 Wiki 总结是引用上游 PR、博客、文档的派生内容。保留原来源和许可说明，不推定根 MIT 覆盖全部上游材料，不据此授予共享或本项目发布权。"
+      },
+      "limitations": [
+        "原页 confidence=source-reported；reproducibility=snippet。不是 verified 或 benchmarked，也不代表本项目执行、实测或收益。",
+        "原页明确架构 SM90/SM100；具体 dtype、shape、软件版本及收益没有由本草案补齐。禁止将 NVIDIA 编译参数或设备资源直接迁移到 MetaX C500、昇腾或 CPU。"
+      ]
+    },
+    {
+      "reference": "https://github.com/mit-han-lab/KernelWiki/blob/b6b4301f15e8ce6955a56776690643ce5db369e6/wiki/techniques/pipeline-stages.md",
+      "version": "b6b4301f15e8ce6955a56776690643ce5db369e6",
+      "digest": "751411830c16e0e344c5309483cb149971f4dc36047324382c350233862d4ab5",
+      "retrievedAt": "2026-10-22T09:01:21Z",
+      "license": {
+        "repositoryLicense": "MIT",
+        "copyright": "Copyright (c) 2026 hanlab",
+        "reference": "https://github.com/mit-han-lab/KernelWiki/blob/b6b4301f15e8ce6955a56776690643ce5db369e6/LICENSE",
+        "digest": "84aab57158a914f448b38d8be29dd842b634a08c192d844f416a256beed4ae94",
+        "limitations": "仓库根 LICENSE 为 MIT；README 同时声明 Wiki 总结是引用上游 PR、博客、文档的派生内容。保留原来源和许可说明，不推定根 MIT 覆盖全部上游材料，不据此授予共享或本项目发布权。"
+      },
+      "limitations": [
+        "原页 confidence=source-reported；reproducibility=snippet。不是 verified 或 benchmarked，也不代表本项目执行、实测或收益。",
+        "原页明确架构 SM90/SM100；具体 dtype、shape、软件版本及收益没有由本草案补齐。禁止将 NVIDIA 编译参数或设备资源直接迁移到 MetaX C500、昇腾或 CPU。"
+      ]
+    },
+    {
+      "reference": "https://github.com/mit-han-lab/KernelWiki/blob/b6b4301f15e8ce6955a56776690643ce5db369e6/references/schema.md",
+      "version": "b6b4301f15e8ce6955a56776690643ce5db369e6",
+      "digest": "8bfebc768b376a2df93f86379617363b53ebb3b1d3ae59f2050a0fe88cb476f4",
+      "retrievedAt": "2026-10-22T09:01:21Z",
+      "license": {
+        "repositoryLicense": "MIT",
+        "copyright": "Copyright (c) 2026 hanlab",
+        "reference": "https://github.com/mit-han-lab/KernelWiki/blob/b6b4301f15e8ce6955a56776690643ce5db369e6/LICENSE",
+        "digest": "84aab57158a914f448b38d8be29dd842b634a08c192d844f416a256beed4ae94",
+        "limitations": "仓库根 LICENSE 为 MIT；README 同时声明 Wiki 总结是引用上游 PR、博客、文档的派生内容。保留原来源和许可说明，不推定根 MIT 覆盖全部上游材料，不据此授予共享或本项目发布权。"
+      },
+      "limitations": [
+        "用于解释来源等级、许可或摘要边界；不提供算法正确性或性能测量。"
+      ]
+    },
+    {
+      "reference": "https://github.com/mit-han-lab/KernelWiki/blob/b6b4301f15e8ce6955a56776690643ce5db369e6/README.md",
+      "version": "b6b4301f15e8ce6955a56776690643ce5db369e6",
+      "digest": "5ba4d90670ceafc0bbfea5690fc8c99e594ceed7cff1631d3b95d80c9436cc69",
+      "retrievedAt": "2026-10-22T09:01:21Z",
+      "license": {
+        "repositoryLicense": "MIT",
+        "copyright": "Copyright (c) 2026 hanlab",
+        "reference": "https://github.com/mit-han-lab/KernelWiki/blob/b6b4301f15e8ce6955a56776690643ce5db369e6/LICENSE",
+        "digest": "84aab57158a914f448b38d8be29dd842b634a08c192d844f416a256beed4ae94",
+        "limitations": "仓库根 LICENSE 为 MIT；README 同时声明 Wiki 总结是引用上游 PR、博客、文档的派生内容。保留原来源和许可说明，不推定根 MIT 覆盖全部上游材料，不据此授予共享或本项目发布权。"
+      },
+      "limitations": [
+        "用于解释来源等级、许可或摘要边界；不提供算法正确性或性能测量。"
+      ]
+    },
+    {
+      "reference": "https://github.com/mit-han-lab/KernelWiki/blob/b6b4301f15e8ce6955a56776690643ce5db369e6/LICENSE",
+      "version": "b6b4301f15e8ce6955a56776690643ce5db369e6",
+      "digest": "84aab57158a914f448b38d8be29dd842b634a08c192d844f416a256beed4ae94",
+      "retrievedAt": "2026-10-22T09:01:21Z",
+      "license": {
+        "repositoryLicense": "MIT",
+        "copyright": "Copyright (c) 2026 hanlab",
+        "reference": "https://github.com/mit-han-lab/KernelWiki/blob/b6b4301f15e8ce6955a56776690643ce5db369e6/LICENSE",
+        "digest": "84aab57158a914f448b38d8be29dd842b634a08c192d844f416a256beed4ae94",
+        "limitations": "仓库根 LICENSE 为 MIT；README 同时声明 Wiki 总结是引用上游 PR、博客、文档的派生内容。保留原来源和许可说明，不推定根 MIT 覆盖全部上游材料，不据此授予共享或本项目发布权。"
+      },
+      "limitations": [
+        "用于解释来源等级、许可或摘要边界；不提供算法正确性或性能测量。"
+      ]
+    },
+    {
+      "reference": "https://github.com/triton-lang/triton/blob/c1641abbb17a80b8c9cad1fa05b4c70d6ac260ab/python/tutorials/01-vector-add.py",
+      "version": "git:c1641abbb17a80b8c9cad1fa05b4c70d6ac260ab",
+      "digest": "842430949e0ccde4fbce07606cce3ac4bac36bf21b2b12619a31b795ca4029b3",
+      "retrievedAt": "2026-10-27T03:54:20.051Z",
+      "license": "MIT",
+      "cachePath": "output/agent-capability-20261025/pointwise-knowledge-1/sources/triton-vector-add.py",
+      "limitations": [
+        "Only original text and license identity; no C500 compiler/device validation or performance claim.",
+        "Pointwise algorithm adaptation and parameter hypotheses are curator inferences, not an upstream implementation of the frozen task."
+      ]
+    },
+    {
+      "reference": "https://github.com/triton-lang/triton/blob/c1641abbb17a80b8c9cad1fa05b4c70d6ac260ab/LICENSE",
+      "version": "git:c1641abbb17a80b8c9cad1fa05b4c70d6ac260ab",
+      "digest": "92640fb97222fd0a698ff28ce0c3782c172623f8d6c609b557636a80f28fb946",
+      "retrievedAt": "2026-10-27T03:54:20.055Z",
+      "license": "MIT",
+      "cachePath": "output/agent-capability-20261025/pointwise-knowledge-1/sources/triton-LICENSE.txt",
+      "limitations": [
+        "Only original text and license identity; no C500 compiler/device validation or performance claim.",
+        "Pointwise algorithm adaptation and parameter hypotheses are curator inferences, not an upstream implementation of the frozen task."
+      ]
+    },
+    {
+      "reference": "https://github.com/pytorch/pytorch/blob/v2.8.0/torch/nn/modules/activation.py",
+      "version": "tag:v2.8.0",
+      "digest": "79dfe46d31be2e8e8ce68908838f42eb83ecc2ffb364e065149d112c8afc8e02",
+      "retrievedAt": "2026-10-27T03:54:20.056Z",
+      "license": "BSD-3-Clause",
+      "cachePath": "output/agent-capability-20261025/pointwise-knowledge-1/sources/pytorch-activation.py",
+      "limitations": [
+        "Only original text and license identity; no C500 compiler/device validation or performance claim.",
+        "Pointwise algorithm adaptation and parameter hypotheses are curator inferences, not an upstream implementation of the frozen task."
+      ]
+    },
+    {
+      "reference": "https://github.com/pytorch/pytorch/blob/v2.8.0/LICENSE",
+      "version": "tag:v2.8.0",
+      "digest": "a8a2c6b67cf8a597ffaa5c82380a6bd1b82629c0417e00673d8013d662eb500a",
+      "retrievedAt": "2026-10-27T03:54:20.057Z",
+      "license": "BSD-3-Clause",
+      "cachePath": "output/agent-capability-20261025/pointwise-knowledge-1/sources/pytorch-LICENSE.txt",
+      "limitations": [
+        "Only original text and license identity; no C500 compiler/device validation or performance claim.",
+        "Pointwise algorithm adaptation and parameter hypotheses are curator inferences, not an upstream implementation of the frozen task."
+      ]
+    }
+  ],
+  "modelsStarted": 0,
+  "GPUStarted": 0,
+  "projectExecutionPerformed": false
+}

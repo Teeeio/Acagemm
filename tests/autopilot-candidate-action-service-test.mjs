@@ -7,7 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { createCandidateCommands } from '../client-runtime/application/candidate-commands.mjs';
 import { createCommandJournal, executeCommand } from '../client-runtime/command-journal.mjs';
-import { createAgentRuntime } from '../client-runtime/agent-runtime.mjs';
+import { createAgentRuntime, isMainAgentActive } from '../client-runtime/agent-runtime.mjs';
 import { createWorkspaceManager } from '../client-runtime/workspace-manager.mjs';
 import { createAutopilotService } from '../client-runtime/application/autopilot-service.mjs';
 import { createAutopilotContextService } from '../client-runtime/application/autopilot-context-service.mjs';
@@ -19,11 +19,67 @@ import { createMissionControlService } from '../client-runtime/application/missi
 import { advanceIteration } from '../client-runtime/iteration-loop.mjs';
 import { reconcileWorkflowState } from '../client-runtime/workflow-kernel.mjs';
 import { ensureRoundBudgetStarted, ROUND_BUDGET_MS } from '../client-runtime/round-budget-contract.mjs';
+// Dedicated CPU-only entry: the public Autopilot table must apply an already
+// admitted patch without consulting any baseline/Agent/test/adoption branch.
+{
+  const unexpected = () => assert.fail('CPU-only candidate admission called a device/provider branch');
+  const applyCalls = [];
+  const readyState = () => ({ activeMissionId: 'cpu-owner', missions: [{ id: 'cpu-owner', executionMode: 'iterate' }],
+    missionPaused: false, stage: 'candidate', patchApplied: false, baseline: { status: 'complete' }, benchmark: { status: 'idle' },
+    iterationStats: { round: 1, loopStatus: 'running' }, missionBudgetMs: 2400000, missionBudgetStartedAt: '2026-10-13T12:00:00Z',
+    candidateEvaluations: [{ id: 'candidate-ready', patchDigest: 'sha256:admitted-patch' }],
+    agent: { status: 'completed', runId: 'cpu-agent', resourceRelease: { confirmed: true, status: 'confirmed' }, currentAction: { type: 'candidate.plan' } } });
+  const pilot = createAutopilotService({
+    contextService: createAutopilotContextService({ isFixedOperatorMission: () => false, selectCandidate: state => state.candidateEvaluations[0] }),
+    isFixedOperatorMission: () => false, isStrictZeroSourceMission: () => false, runtimeMode: () => 'claude-code',
+    candidateActionService: { applyCandidate: async ({ state, candidateId }) => {
+      applyCalls.push(candidateId); return { ...state, patchApplied: true, stage: 'validation' };
+    }, resumeCandidate: unexpected },
+    candidateBaselineService: { advance: unexpected }, fixedProfileService: { advance: unexpected }, strictSourceService: { advance: unexpected },
+    validationService: { startCandidateTest: unexpected }, iteration: { startBaseline: unexpected, startMainRound: unexpected, startResearch: unexpected },
+  });
+  assert.equal(typeof pilot.applyReadyCandidate, 'function', 'Autopilot must expose the bounded CPU candidate application entry');
+  for (const status of ['completed', 'awaiting_action']) {
+    const state = readyState(); state.agent.status = status; const original = structuredClone(state);
+    const result = await pilot.applyReadyCandidate(state);
+    assert.equal(result.action, 'candidate_applied'); assert.equal(result.state.patchApplied, true); assert.equal(result.state.stage, 'validation');
+    assert.deepEqual(state, original, 'CPU port fixture returns a state rather than mutating the supplied snapshot');
+    assert.equal(result.state.missionBudgetStartedAt, original.missionBudgetStartedAt); assert.deepEqual(result.state.iterationStats, original.iterationStats);
+  }
+  const mutations = [
+    state => { state.missions[0].executionMode = 'generate-only'; }, state => { state.missionPaused = true; },
+    state => { state.iterationStats.pendingValidation = { status: 'awaiting_backend' }; },
+    state => { state.patchApplied = true; }, state => { state.stage = 'validation'; }, state => { state.baseline.status = 'pending'; },
+    state => { state.agent.status = 'running'; }, state => { state.agent.currentAction.type = 'test.plan'; },
+    state => { state.agent.resourceRelease.confirmed = false; }, state => { delete state.agent.resourceRelease; },
+    state => { state.candidateEvaluations = []; }, state => { delete state.candidateEvaluations[0].patchDigest; },
+    state => { state.workflowRecovery = { resourceRelease: { confirmed: false, status: 'pending', resources: [] } }; },
+    state => { state.benchmark = { status: 'running', testTaskId: 'owned-test', resourceRelease: { confirmed: false, status: 'active' } }; },
+    state => { state.researchAgent = { runId: 'owned-research', status: 'running', resourceRelease: { confirmed: true } }; },
+    state => { state.baseline.materializer = { runId: 'owned-materializer', status: 'running', resourceRelease: { confirmed: true } }; },
+  ];
+  for (const mutate of mutations) {
+    const state = readyState(); mutate(state); const before = structuredClone(state); const count = applyCalls.length;
+    const result = await pilot.applyReadyCandidate(state);
+    assert.equal(result.action, 'none'); assert.equal(applyCalls.length, count, 'ineligible CPU admission must remain effect-free');
+    assert.deepEqual(result.state, before);
+  }
+  assert.deepEqual(applyCalls, ['candidate-ready', 'candidate-ready']);
+}
+
 const calls = [];
 const service = createAutopilotCandidateActionService({ executeCommand: async (input) => { calls.push(input); return { state: { applied: true } }; }, journal: {}, saveState: () => {}, registry: {} });
 assert.equal((await service.applyCandidate({ state: { stateVersion: 1 }, candidateId: 'c' })).applied, true);
 assert.equal(calls[0].body.candidate, 'c');
 assert.match((await service.resumeCandidate({ state: {}, mission: { goal: 'g' }, startMainRound: async ({ goal }) => ({ goal }) })).goal, /系统恢复/);
+const priorBaselineAction = { activeMissionId: 'm', baseline: { status: 'complete', evidence: { runId: 'baseline-original' } }, agent: { runId: 'claude-released', status: 'awaiting_action', resourceRelease: { confirmed: true }, candidateValidation: { passed: false, code: 'CLAUDE_CANDIDATE_FILES_MISMATCH', detail: 'Undeclared: _probe.py' } }, candidateEvaluations: [], agentAdmissionMarker: 'unchanged', missionBudgetStartedAt: '2026-10-08T19:38:00Z', missionBudgetMs: 1500000, currentBest: { candidateId: 'best-A', frozenCandidate: { manifestDigest: 'best-A-digest' } } };
+let resumedState;
+await service.resumeCandidate({ state: priorBaselineAction, mission: { goal: 'g' }, startMainRound: async ({ state, goal }) => { assert.match(goal, /CLAUDE_CANDIDATE_FILES_MISMATCH/); assert.match(goal, /_probe.py/); resumedState = state; assert.equal(isMainAgentActive(state.agent), false, 'client baseline action must not block the provider start guard'); return state; } });
+assert.equal(resumedState.agent.runId, priorBaselineAction.agent.runId);
+assert.equal(priorBaselineAction.agent.status, 'awaiting_action', 'input snapshot remains unchanged before commit');
+for (const key of ['baseline', 'missionBudgetStartedAt', 'missionBudgetMs', 'currentBest']) assert.deepEqual(resumedState[key], priorBaselineAction[key]);
+await assert.rejects(() => service.resumeCandidate({ state: { ...priorBaselineAction, agent: { ...priorBaselineAction.agent, resourceRelease: { confirmed: false } } }, mission: {}, startMainRound: async () => { throw Error('Must not start while owned'); } }), error => error.code === 'MISSION_RESOURCE_RELEASE_PENDING');
+await assert.rejects(() => service.resumeCandidate({ state: { ...priorBaselineAction, candidateEvaluations: [{ patchDigest: 'tested-next' }] }, mission: {}, startMainRound: async () => { throw Error('Must test pending candidate first'); } }), error => error.code === 'CANDIDATE_PENDING_BEFORE_RESUME');
 console.log('[autopilot-candidate-action-service] patch and recovery contracts passed');
 
 // Production projection -> command admission -> autopilot -> persisted snapshot.

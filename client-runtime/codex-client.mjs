@@ -1,11 +1,13 @@
 import { execFile as nodeExecFile, spawn as nodeSpawn } from 'node:child_process';
-import { mkdir, appendFile, readFile, stat, writeFile, rename, rm } from 'node:fs/promises';
+import { copyFile, mkdir, appendFile, readFile, stat, writeFile, rename, rm } from 'node:fs/promises';
 import path from 'node:path';
+import { homedir } from 'node:os';
 import { randomUUID } from 'node:crypto';
 import { runtimeDir } from './storage-paths.mjs';
 import { createScopedGitEnvironment } from './git-environment.mjs';
 import { resolveCliInvocation } from './cli-command.mjs';
-import { DEFAULT_JOB_HELPER_TIMEOUT_MS, createJobName, jobObjectSupported, spawnJobObjectProcess } from './windows-job-object.mjs';
+import { DEFAULT_JOB_HELPER_TIMEOUT_MS, createJobName, jobObjectSupported, spawnJobObjectProcess, assertJobDeadlineEvidence } from './windows-job-object.mjs';
+import { requireBoundarySupervisor, resolveAppContainerPlan, preflightAppContainerExecution } from './appcontainer-execution.mjs';
 
 const defaultTimeoutMs = 12_000;
 
@@ -109,6 +111,10 @@ const sanitizeCodexDiagnostic = (value = '') => String(value)
   .slice(0, 4_000);
 
 export const classifyCodexFailure = (run = {}, events = []) => {
+  if (String(run.error?.code || '').startsWith('AGENT_SESSION_RESUME_')) return {
+    code: run.error.code, category: 'session_resume', retryable: false,
+    title: '原会话恢复失败', phase: '会话恢复失败，等待处理', detail: run.error.message,
+  };
   const rawDiagnostic = [
     run?.error?.message,
     ...events.map((event) => eventText(event)),
@@ -214,6 +220,58 @@ export const classifyCodexFailure = (run = {}, events = []) => {
   };
 };
 
+// Codex assembles a run's instructions from two independent scopes: the project documents it
+// finds around the workspace, and the *global* documents inside $CODEX_HOME
+// (`AGENTS.override.md`, else `AGENTS.md`). `--ignore-user-config` covers `config.toml` only.
+// Measured against codex-cli 0.155.0: a run started with that flag still received the host
+// home's `AGENTS.md` verbatim, and the host home's copy is the user's own machine-wide policy,
+// not the Mission Workspace's conventions — it told a materializer Agent to stop implementing
+// and write a blocker report instead.
+//
+// So the adapter points $CODEX_HOME at a directory it owns. Nothing is carried over except the
+// provider credential, because copying the rest of the host home would put the host's global
+// instructions, skills and plugins back into the run through the side door.
+const HOST_CREDENTIAL_FILES = ['auth.json'];
+
+// Windows paths cannot contain the separators or reserved characters a mission id may carry.
+const codexHomeKey = (value) => String(value || 'default').replace(/[^A-Za-z0-9._-]/g, '_').slice(0, 64) || 'default';
+
+const fileExists = async (target) => Boolean(await stat(target).catch(() => null));
+
+// Best effort by design: a host that authenticates through the environment or an OS keyring has
+// no such file, and that is a valid setup rather than a failure. What was seeded is reported in
+// the run record so "did this run inherit host credentials" is auditable.
+const seedHostCredentials = async (home, hostHome, files = HOST_CREDENTIAL_FILES) => {
+  const seeded = [];
+  for (const name of files) {
+    const destination = path.join(home, name);
+    try {
+      if (await fileExists(destination)) { seeded.push(name); continue; }
+      await copyFile(path.join(hostHome, name), destination);
+      seeded.push(name);
+    } catch { /* no such credential in the host home */ }
+  }
+  return seeded;
+};
+
+// Explicit per-runtime requests survive --ignore-user-config. Requested values
+// are recorded separately from observed provider routing.
+export const codexModelRequest = (options = {}, environment = process.env) => {
+  const value = { model: options.model || environment.OPERATOR_CODEX_MODEL || environment.CODEX_MODEL || null,
+    reasoningEffort: options.reasoningEffort || environment.OPERATOR_CODEX_REASONING_EFFORT || null,
+    serviceTier: options.serviceTier || environment.OPERATOR_CODEX_SERVICE_TIER || null };
+  if ((value.model && !/^[a-zA-Z0-9._:-]{1,128}$/.test(value.model))
+    || (value.reasoningEffort && !['none','minimal','low','medium','high','xhigh','max','ultra'].includes(value.reasoningEffort))
+    || (value.serviceTier && !['priority','flex'].includes(value.serviceTier)))
+    throw Object.assign(new Error('Invalid explicit Codex model request.'), {code:'CODEX_MODEL_REQUEST_INVALID'});
+  return Object.freeze(value);
+};
+export const codexModelArguments = request => [
+  ...(request.model ? ['--model', request.model] : []),
+  ...(request.reasoningEffort ? ['-c', 'model_reasoning_effort='+JSON.stringify(request.reasoningEffort)] : []),
+  ...(request.serviceTier ? ['-c', 'service_tier='+JSON.stringify(request.serviceTier)] : []),
+];
+
 export const createCodexClient = (options = {}) => {
   const platform = options.platform || process.platform;
   const configuredCommand = options.command || process.env.CODEX_COMMAND || 'codex';
@@ -226,7 +284,7 @@ export const createCodexClient = (options = {}) => {
   const execFileImpl = options.execFileImpl || nodeExecFile;
   const bridgeDir = options.bridgeDir || path.resolve(process.env.OPERATOR_BRIDGE_DIR || path.join(runtimeDir, 'agent-bridge'));
   const sandboxMode = options.sandboxMode || process.env.OPERATOR_CODEX_SANDBOX || 'workspace-write';
-  const model = options.model || process.env.OPERATOR_CODEX_MODEL || process.env.CODEX_MODEL || null;
+  const modelRequest = codexModelRequest(options);
   // User/project Codex config can inject a very large instruction context into
   // every non-interactive run. Operator Studio already supplies its own
   // semantic/workspace contract and enforces the write boundary, so keep the
@@ -234,6 +292,13 @@ export const createCodexClient = (options = {}) => {
   // when a local provider explicitly depends on Codex config.toml.
   const ignoreUserConfigValue = options.ignoreUserConfig ?? process.env.OPERATOR_CODEX_IGNORE_USER_CONFIG ?? '1';
   const ignoreUserConfig = ignoreUserConfigValue === true || /^(1|true|yes)$/i.test(String(ignoreUserConfigValue));
+  // `--ignore-user-config` alone leaves the host's global instruction documents in play
+  // (see HOST_CREDENTIAL_FILES above). Isolation is on by default for the same reason: a
+  // Mission Agent must read its own workspace's conventions, not this machine's. Set
+  // OPERATOR_CODEX_ISOLATE_HOME=0 to run against the host Codex home unchanged, or pass
+  // CODEX_HOME in the per-run environment to point one run at a home the operator owns.
+  const isolateCodexHome = enabledSetting(options.isolateCodexHome ?? process.env.OPERATOR_CODEX_ISOLATE_HOME, true);
+  const hostCodexHome = options.hostCodexHome ?? process.env.CODEX_HOME ?? path.join(homedir(), '.codex');
   // The MVP deliberately uses Codex's Windows unelevated fallback unless an
   // operator explicitly selects another sandbox mode. The repository still
   // confines writes to the Mission Workspace and owns process cleanup through
@@ -249,6 +314,7 @@ export const createCodexClient = (options = {}) => {
   const jobObjectRequested = enabledSetting(options.useJobObject ?? process.env.OPERATOR_CODEX_JOB_OBJECT, true);
   const jobObjectEligible = jobObjectSupported(platform) && !injectedSpawn && !/\.cmd$/i.test(command);
   const useWindowsJobObject = jobObjectRequested && jobObjectEligible;
+  requireBoundarySupervisor({ environment: options.environment, platform, supervised: useWindowsJobObject });
   // Bounded liveness check for the Job helper, not a release deadline. It is
   // generous enough that machine load alone cannot expire it; expiry still
   // fails closed through the same quarantine path.
@@ -293,7 +359,11 @@ export const createCodexClient = (options = {}) => {
     return descriptorCache;
   };
 
-  const preflight = async ({ workspace }) => {
+  const preflight = async ({ workspace, environment = {} }) => {
+    const boundary = await preflightAppContainerExecution({ environment, platform, supervised: useWindowsJobObject,
+      cwd: workspace || process.cwd(), filePath: command, argv: [command, ...invocation.prefixArgs],
+      inspectResources: options.resourceInspectorImpl });
+    if (!boundary.ready) return { ...boundary, workspace };
     const descriptor = await describe();
     if (!descriptor.installed) {
       return { ready: false, code: 'CODEX_NOT_INSTALLED', detail: '未检测到本机 Codex CLI。', workspace };
@@ -308,6 +378,7 @@ export const createCodexClient = (options = {}) => {
       return { ready: false, code: 'CODEX_WORKSPACE_UNAVAILABLE', detail: cause.message, workspace };
     }
     return {
+      ...boundary,
       ready: true,
       code: 'CODEX_READY',
       workspace,
@@ -425,12 +496,7 @@ export const createCodexClient = (options = {}) => {
       confirmedAt: new Date().toISOString(),
       ...(execution.jobReceipt?.releaseProof ? { releaseProof: execution.jobReceipt.releaseProof } : {}),
     };
-    record.process = { ...record.process, exitedAt: new Date().toISOString(), exitCode: execution.exitCode, signal: execution.exitSignal };
-    record.status = record.logicalCompleted ? 'completed' : record.cancelRequested ? 'cancelled' : execution.exitCode === 0 ? 'completed' : 'failed';
-    record.completedAt ||= new Date().toISOString();
-    record.error = record.status === 'failed'
-      ? record.error || { code: 'CODEX_EXIT_' + (execution.exitCode ?? execution.exitSignal), message: sanitizeCodexDiagnostic(execution.stderr) || 'Codex exited without a successful result.' }
-      : null;
+    record.process = { ...record.process, exitedAt: execution.jobReceipt?.completedAt || new Date().toISOString(), exitCode: execution.exitCode, signal: execution.exitSignal };
     const turnCompleted = events.some((event) => event?.type === 'turn.completed');
     const failureEvent = events.some((event) => {
       const type = String(event?.type || '').toLowerCase();
@@ -438,6 +504,35 @@ export const createCodexClient = (options = {}) => {
       return type === 'turn.failed' || type === 'response.failed'
         || (type === 'error' && /provider|transport|connection|certificate|unknownissuer|capacity|rate.?limit|quota|network|dns|timeout/i.test(text));
     });
+    // Only the existing Job port's identity-checked receipt can supply this cause.
+    // Earlier provider failures and explicit cancellation keep their original reason.
+    const deadlineCancellation = execution.jobReceipt?.deadlineCancellation;
+    if (deadlineCancellation && !record.cancelRequested && !record.error && !failureEvent
+        && !record.diagnostics?.cancellation && !execution.jobReceipt.releaseProof?.ownerLost) {
+      const startedMs = Date.parse(record.startedAt || '');
+      const triggerMs = Date.parse(deadlineCancellation.triggeredAt);
+      const deadlineMs = Date.parse(record.executionDeadlineAt);
+      record.cancelRequested = true;
+      record.cancelReason = 'budget_exceeded';
+      record.diagnostics = { ...record.diagnostics, cancellation: {
+        requestedAt: deadlineCancellation.triggeredAt,
+        context: { schemaVersion: 'operator-studio.cancellation-context/v1',
+          runId: record.runId, missionId: record.missionId, role: 'main', trigger: 'budget_exceeded',
+          triggeredAt: deadlineCancellation.triggeredAt,
+          budgetMs: Number.isFinite(startedMs) ? Math.max(0, deadlineMs - startedMs) : null,
+          elapsedMs: Number.isFinite(startedMs) ? Math.max(0, triggerMs - startedMs) : null,
+          stallTimeoutMs: null, idleMs: null },
+      } };
+    }
+    if (record.requestedResumeThreadId && !record.threadId) record.error = {
+      code: 'AGENT_SESSION_RESUME_FAILED', message: 'Codex 未确认原会话恢复；不会自动新开对话。',
+    };
+    record.status = String(record.error?.code || '').startsWith('AGENT_SESSION_RESUME_') ? 'failed'
+      : record.logicalCompleted ? 'completed' : record.cancelRequested ? 'cancelled' : execution.exitCode === 0 ? 'completed' : 'failed';
+    record.completedAt ||= execution.jobReceipt?.completedAt || new Date().toISOString();
+    record.error = record.status === 'failed'
+      ? record.error || { code: 'CODEX_EXIT_' + (execution.exitCode ?? execution.exitSignal), message: sanitizeCodexDiagnostic(execution.stderr) || 'Codex exited without a successful result.' }
+      : null;
     if (record.status === 'failed' || (!turnCompleted && failureEvent) || record.resourceRelease?.code === 'CODEX_CANCEL_UNCONFIRMED') {
       const classified = classifyCodexFailure(record, events);
       record.primaryFailure = {
@@ -451,7 +546,17 @@ export const createCodexClient = (options = {}) => {
     }
     await saveRun(record);
     children.delete(record.runId);
+    await releaseSeededCredentials(record);
     return true;
+  };
+  // The seeded credential lives only as long as the run that needed it. Runs of one Mission
+  // share a home, so the last one out removes it rather than the first to finish.
+  const releaseSeededCredentials = async (record) => {
+    const home = record?.codexHome;
+    const seeded = record?.codexHomeSeededCredentials || [];
+    if (!record?.codexHomeIsolated || !home || !seeded.length) return;
+    if ([...children.values()].some((execution) => execution.record?.codexHome === home)) return;
+    for (const name of seeded) await rm(path.join(home, name), { force: true }).catch(() => {});
   };
   const readRun = async (runId) => {
     await writes.get(runId);
@@ -504,9 +609,48 @@ export const createCodexClient = (options = {}) => {
     return execution.cancelling;
   };
 
-  const start = async ({ runId = `codex_${randomUUID().replaceAll('-', '').slice(0, 16).toUpperCase()}`, missionId, goal, workspace, additionalDirectories = [], resumeThreadId = null, sandboxMode: runSandboxMode = null, skipGitRepoCheck = false, environment = {} }) => {
+  const start = async ({ runId = `codex_${randomUUID().replaceAll('-', '').slice(0, 16).toUpperCase()}`, missionId, goal, workspace, additionalDirectories = [], readOnlyDirectories = [], protectedDirectories = [], resumeThreadId = null, resumeSourceRunId = null, sandboxMode: runSandboxMode = null, skipGitRepoCheck = false, environment = {}, executionDeadlineAt = null }) => {
+    const assertExecutionDeadline = () => {
+      if (executionDeadlineAt !== null && (typeof executionDeadlineAt !== 'string'
+          || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?Z$/.test(executionDeadlineAt)
+          || !Number.isFinite(Date.parse(executionDeadlineAt))))
+        throw Object.assign(new TypeError('Execution deadline must be an absolute timestamp.'), { code: 'AGENT_EXECUTION_DEADLINE_INVALID' });
+      if (executionDeadlineAt !== null && Date.now() >= Date.parse(executionDeadlineAt))
+        throw Object.assign(new Error('Original execution deadline expired before provider start.'), { code: 'AGENT_EXECUTION_DEADLINE_EXPIRED' });
+    };
+    assertExecutionDeadline();
+    requireBoundarySupervisor({ environment, platform, supervised: useWindowsJobObject });
+    await resolveAppContainerPlan({ environment, cwd: workspace || process.cwd(), filePath: command, argv: [command, ...invocation.prefixArgs], inspectResources: options.resourceInspectorImpl });
     await mkdir(runsDir, { recursive: true });
+    if (resumeSourceRunId) {
+      if (!/^[A-Za-z0-9_-]+$/.test(resumeSourceRunId)) throw Object.assign(new Error('Invalid original Codex run identity.'), { code: 'AGENT_SESSION_RESUME_SOURCE_INVALID' });
+      const previous = await readFile(runPath(resumeSourceRunId), 'utf8').then(JSON.parse).catch(() => null);
+      if (!previous || previous.missionId !== missionId || previous.workspace !== workspace
+        || previous.threadId !== resumeThreadId || previous.resourceRelease?.confirmed !== true) {
+        throw Object.assign(new Error('原 Codex 会话、任务或工作区无法核对，已暂停续接。'), { code: 'AGENT_SESSION_RESUME_SOURCE_INVALID', status: 409, retryable: false });
+      }
+    }
     const writableDirectories = [...new Set((additionalDirectories || []).filter(Boolean).map((directory) => path.resolve(directory)))];
+    // codex 没有「只读附加目录」这个概念：沙箱本身允许全盘读、只把写限制在可写根内，
+    // 而 --add-dir 加的正是可写根。只读引用根因此不进 argv——读本来就通，写由沙箱挡住。
+    // 这里只做登记与冲突校验，避免将来有人把同一个目录又传成可写，而把「只读」静默升级。
+    const readOnlyResolved = [...new Set((readOnlyDirectories || []).filter(Boolean).map((directory) => path.resolve(directory)))];
+    const overlap = writableDirectories.filter((directory) => readOnlyResolved.includes(directory));
+    if (overlap.length) {
+      const error = new Error(`同一次运行不能把目录同时授予可写与只读：${overlap.join(', ')}`);
+      error.code = 'CODEX_DIRECTORY_GRANT_CONFLICT';
+      throw error;
+    }
+    // 受保护目录（旁路的同级目录）在 codex 侧由沙箱本身挡住：写只能落在 --cd 与 --add-dir 的可写根内，
+    // 研究运行的可写根恰好只有调研目录。这里只做登记与冲突校验——把同一个目录同时传成受保护和可写，
+    // 说明调用方对这次运行的授权面自相矛盾，必须显式失败，而不是让「保护」被静默忽略。
+    const protectedResolved = [...new Set((protectedDirectories || []).filter(Boolean).map((directory) => path.resolve(directory)))];
+    const protectedConflict = protectedResolved.filter((directory) => writableDirectories.includes(directory));
+    if (protectedConflict.length) {
+      const error = new Error(`同一次运行不能把目录同时授予可写与受保护：${protectedConflict.join(', ')}`);
+      error.code = 'CODEX_DIRECTORY_GRANT_CONFLICT';
+      throw error;
+    }
     const effectiveSandbox = runSandboxMode || sandboxMode;
     const boundaryEnabled = Boolean(environment.OPERATOR_AGENT_ROOTS);
     // The MVP relies on Codex's workspace sandbox plus the post-run Mission
@@ -516,8 +660,21 @@ export const createCodexClient = (options = {}) => {
     // Operators may still opt into the stricter tool surface explicitly.
     const disableShellTool = String(environment.OPERATOR_CODEX_DISABLE_SHELL_TOOL ?? process.env.OPERATOR_CODEX_DISABLE_SHELL_TOOL ?? '').toLowerCase() === '1'
       || String(environment.OPERATOR_CODEX_DISABLE_SHELL_TOOL ?? process.env.OPERATOR_CODEX_DISABLE_SHELL_TOOL ?? '').toLowerCase() === 'true';
-    const record = { schemaVersion: 2, runId, missionId, workspace: workspace || process.cwd(), additionalDirectories: writableDirectories, threadId: resumeThreadId, status: 'running', startedAt: new Date().toISOString(), completedAt: null, eventPath: eventsPath(runId), sandbox: effectiveSandbox, boundary: boundaryEnabled ? { role: environment.OPERATOR_AGENT_ROLE || 'stage', roots: JSON.parse(environment.OPERATOR_AGENT_ROOTS), enforcement: 'workspace-sandbox-and-workflow-diff' } : null, skipGitRepoCheck: Boolean(skipGitRepoCheck), error: null,
-      process: { pid: null, ownerPid: process.pid, instanceId },
+    // Scoped to the Mission rather than the run: `exec resume` looks a thread up in the home
+    // that created it, so a per-run home would strand every resumed round. Concurrent runs of
+    // one Mission share this directory exactly as concurrent host Codex sessions share theirs.
+    const isolatedCodexHome = isolateCodexHome && !environment.CODEX_HOME
+      ? { dir: path.join(bridgeDir, 'codex-home', codexHomeKey(missionId || runId)), seeded: [] }
+      : null;
+    if (isolatedCodexHome) {
+      await mkdir(isolatedCodexHome.dir, { recursive: true });
+      isolatedCodexHome.seeded = await seedHostCredentials(isolatedCodexHome.dir, hostCodexHome);
+    }
+    const record = { schemaVersion: 2, modelRequest, runId, missionId, ...(executionDeadlineAt !== null ? { executionDeadlineAt } : {}), workspace: workspace || process.cwd(), additionalDirectories: writableDirectories, readOnlyDirectories: readOnlyResolved, protectedDirectories: protectedResolved,
+      // 沙箱把写限制在可写根内，所以受保护目录不需要额外规则；如实登记这一点，避免把「沙箱顺带挡住」
+      // 说成「我们额外强制了它」。
+      protectedEnforcement: protectedResolved.length ? 'sandbox-writable-roots' : null, threadId: null, requestedResumeThreadId: resumeThreadId, resumeSourceRunId, status: 'running', startedAt: new Date().toISOString(), completedAt: null, eventPath: eventsPath(runId), sandbox: effectiveSandbox, codexHome: isolatedCodexHome?.dir || environment.CODEX_HOME || null, codexHomeIsolated: Boolean(isolatedCodexHome), codexHomeSeededCredentials: isolatedCodexHome?.seeded || [], boundary: boundaryEnabled ? { role: environment.OPERATOR_AGENT_ROLE || 'stage', roots: JSON.parse(environment.OPERATOR_AGENT_ROOTS), enforcement: 'workspace-sandbox-and-workflow-diff' } : null, skipGitRepoCheck: Boolean(skipGitRepoCheck), error: null,
+      process: { pid: null, ownerPid: process.pid, instanceId, ...(executionDeadlineAt !== null ? { executionDeadlineAt } : {}) },
       // This is a diagnostic projection only.  It records each boundary that
       // the adapter can observe and is intentionally not used to infer a
       // provider terminal state or to weaken fail-closed cleanup.
@@ -528,15 +685,19 @@ export const createCodexClient = (options = {}) => {
     const gitRepoArgs = skipGitRepoCheck ? ['--skip-git-repo-check'] : [];
     // unified_exec is needed for apply_patch; the workspace sandbox confines it.
     const toolRestrictionArgs = boundaryEnabled && disableShellTool ? ['--disable', 'shell_tool'] : [];
-    const modelArgs = model ? ['--model', model] : [];
+    const modelArgs = codexModelArguments(modelRequest);
     const configArgs = ignoreUserConfig ? ['--ignore-user-config'] : [];
     const args = resumeThreadId
       ? ['exec', ...configArgs, ...modelArgs, 'resume', ...gitRepoArgs, ...toolRestrictionArgs, '--json', '--sandbox', effectiveSandbox, ...sandboxArgs, resumeThreadId, '-']
       : ['exec', ...configArgs, ...modelArgs, ...gitRepoArgs, ...toolRestrictionArgs, '--json', '--sandbox', effectiveSandbox, ...sandboxArgs, '--cd', record.workspace, ...writableDirectories.flatMap((directory) => ['--add-dir', directory]), '-'];
     const scopedEnvironment = await createScopedGitEnvironment(record.workspace, process.env, { configDir: path.join(bridgeDir, 'git-trust') });
-    const runEnvironment = { ...scopedEnvironment, ...environment };
+    // The isolated home is applied after the per-run environment so it wins over an inherited
+    // $CODEX_HOME; an explicit per-run CODEX_HOME opted out above and is left untouched.
+    const runEnvironment = { ...scopedEnvironment, ...environment,
+      ...(isolatedCodexHome ? { CODEX_HOME: isolatedCodexHome.dir } : {}) };
     const runJobObject = useWindowsJobObject
       && enabledSetting(environment.OPERATOR_CODEX_JOB_OBJECT, true);
+    requireBoundarySupervisor({ environment, platform, supervised: runJobObject });
     let child = null;
     let jobSupervisor = null;
     let resolveClosed;
@@ -564,7 +725,14 @@ export const createCodexClient = (options = {}) => {
         if (event?.type === 'turn.completed' || event?.type === 'turn.failed' || event?.type === 'response.failed') {
           record.observability.terminalEventType = event.type;
         }
-        if (event.thread_id || event.threadId || event.thread?.id) record.threadId ||= event.thread_id || event.threadId || event.thread.id;
+        const observedThread = event.thread_id || event.threadId || event.thread?.id;
+        if (observedThread) {
+          record.threadId ||= observedThread;
+          if (resumeThreadId && observedThread !== resumeThreadId) {
+            record.error = { code: 'AGENT_SESSION_RESUME_MISMATCH', message: 'Codex 返回了不同会话，已停止续接。' };
+            void cancel(runId, { reason: 'session_resume_mismatch' }).catch(() => {});
+          }
+        }
         if (event.type !== 'turn.completed' || record.logicalCompleted) continue;
         record.logicalCompleted = true;
         appendChain = appendChain.then(() => saveRun(record)).catch(() => {});
@@ -612,6 +780,7 @@ export const createCodexClient = (options = {}) => {
     };
 
     try {
+      assertExecutionDeadline();
       if (runJobObject) {
         const safeRunId = String(runId).replace(/[^a-zA-Z0-9_.-]/g, '_');
         const jobDir = path.join(runsDir, `${safeRunId}.job`);
@@ -624,6 +793,7 @@ export const createCodexClient = (options = {}) => {
         await writeFile(stdinPath, `${goal || ''}\n`, 'utf8');
         jobSupervisor = await spawnJobObjectImpl({
           filePath: command,
+          argv: [command, ...commandArgs(args)],
           arguments: windowsCommandLine(commandArgs(args)),
           cwd: record.workspace,
           stdinPath, stdoutPath, stderrPath, readyPath, receiptPath,
@@ -631,6 +801,7 @@ export const createCodexClient = (options = {}) => {
           tempRoot: bridgeDir,
           env: runEnvironment,
           startTimeoutMs: jobStartTimeoutMs,
+          executionDeadlineAt,
           onStdout: consumeStdout,
           onStderr: consumeStderr,
         });
@@ -644,6 +815,8 @@ export const createCodexClient = (options = {}) => {
         // close event, is the release authority and includes active-process
         // query evidence.
         jobSupervisor.result.then(async receipt => {
+          const ready = await jobSupervisor.started;
+          assertJobDeadlineEvidence({ executionDeadlineAt, ready, receipt });
           execution.jobReceipt = receipt;
           execution.treeSignalled = receipt.release === 'confirmed' && receipt.releaseProof?.confirmed !== false;
           execution.closed = true;
@@ -677,8 +850,10 @@ export const createCodexClient = (options = {}) => {
           await saveRun(record);
         }).finally(() => { void rm(stdinPath, { force: true }).catch(() => {}); });
         const started = await jobSupervisor.started;
+        assertJobDeadlineEvidence({ executionDeadlineAt, ready: started });
         record.process.pid = started.pid;
         record.process.startedAt = started.startedAt || new Date().toISOString();
+        if (started.executionBoundary) record.process.executionBoundary = started.executionBoundary;
         await saveRun(record);
       } else {
         child = spawnImpl(command, commandArgs(args), { cwd: record.workspace, stdio: ['pipe', 'pipe', 'pipe'],

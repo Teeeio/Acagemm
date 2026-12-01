@@ -9,6 +9,7 @@ import {
   validateEvidenceDecision,
 } from '../client-runtime/knowledge-state.mjs';
 import { advanceIteration, detectLoopGuard, isExternalVerificationPending } from '../client-runtime/iteration-loop.mjs';
+import { completeCorrectness } from '../client-runtime/correctness-coverage.mjs';
 
 // Independent acceptance of the production integration path:
 //   operator test snapshot -> versioned evidence decision -> governance
@@ -115,8 +116,8 @@ const snapshotFor = ({ environment, diagnostics, value = 41.8 }) => ({
   payload: { missionId: MISSION, requestId: RUN, purpose: 'candidate', workspaceId: MISSION },
   result: {
     benchmark: [
-      { profile: 'primary', environment: 'MetaX C550', value, unit: 'us', correctness: { passed: true, total: 24 } },
-      { profile: 'small', environment: 'MetaX C550', value: value * 0.9, unit: 'us', correctness: { passed: true, total: 24 } },
+      { profile: 'primary', environment: 'MetaX C550', value, unit: 'us', correctness: completeCorrectness(24) },
+      { profile: 'small', environment: 'MetaX C550', value: value * 0.9, unit: 'us', correctness: completeCorrectness(24) },
     ],
     environment,
     ...diagnostics,

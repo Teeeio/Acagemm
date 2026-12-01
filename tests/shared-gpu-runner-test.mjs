@@ -21,7 +21,7 @@ if (!await exists(python)) {
   const oracle = path.join(work, 'oracle.py');
   const result = path.join(work, 'result.json');
   const task = path.join(work, 'task.json');
-  const source = `import torch\n\ndef get_inputs():\n    return {'x': torch.ones((8,), device='cuda', dtype=torch.float32)}\n\ndef run(inputs):\n    return inputs['x'] + 1\n\ndef reference(inputs):\n    return inputs['x'] + 1\n\ndef get_test_cases():\n    return [{'name': 'small', 'category': 'representative', 'inputs': get_inputs()}, {'name': 'repeat', 'category': 'representative', 'inputs': get_inputs()}]\n\ndef get_benchmark_inputs():\n    return [{'name': 'primary', 'inputs': get_inputs()}]\n`;
+  const source = `import torch\n\ndef get_inputs():\n    return {'x': torch.ones((8,), dtype=torch.float32)}\n\ndef run(inputs):\n    assert inputs['x'].device.type == 'cuda', 'candidate received CPU input'\n    return inputs['x'] + 1\n\ndef reference(inputs):\n    assert inputs['x'].device.type == 'cuda', 'oracle received CPU input'\n    return inputs['x'] + 1\n\ndef get_test_cases():\n    return [{'name': 'small', 'category': 'representative', 'make_inputs': get_inputs}, {'name': 'repeat', 'category': 'representative', 'make_inputs': get_inputs}]\n\ndef get_benchmark_inputs():\n    return [{'name': 'primary', 'make_inputs': get_inputs}]\n`;
   const testSpec = {
     correctness: { requestedCases: 2, requiredCategories: ['representative'], atol: 0, rtol: 0, requireNamedCases: true },
     benchmark: { requiredProfiles: ['primary'], primaryProfile: 'primary', warmup: 1, repeats: 3 },

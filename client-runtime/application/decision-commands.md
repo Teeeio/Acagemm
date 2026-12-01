@@ -1,5 +1,12 @@
 # createDecisionCommands
 
+`resume-mission` checks resource release and `assertGenerationOnlyAction(state,
+'resume')` in `plan` before the command intent is appended. `prepare` and `apply`
+repeat admission so direct preparation or an old prepared journal entry cannot
+renew budgets/unpause a generate-only Mission or its pending candidate. Such
+requests return the documented generation-only 409; ordinary resume semantics
+remain unchanged.
+
 Application command handlers for `resume-mission`, `adopt`, `reject`, `request-review`, `cancel-review`, `revert-adoption`, `resolve-review`.
 
 ## Public API

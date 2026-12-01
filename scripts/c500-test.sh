@@ -17,7 +17,7 @@ export LOCAL_C500_TESTER_HOME="$TESTER_HOME"
 export LOCAL_C500_API_PORT="$API_PORT"
 export OPERATOR_RUNTIME_MODE="${OPERATOR_RUNTIME_MODE:-claude-code}"
 export CLAUDE_COMMAND="${CLAUDE_COMMAND:-claude}"
-export OPERATOR_TEST_BACKEND="local-c500"
+export OPERATOR_TEST_BACKEND="local-metax-c500"
 export OPERATOR_AUTO_TICK="1"
 
 die() {
@@ -26,10 +26,18 @@ die() {
 }
 
 run_npm() {
-  bash "$PROJECT_ROOT/scripts/with-bundled-node.sh" npm "$@"
+  if [[ "$MODE" == start || "$MODE" == doctor ]]; then
+    npm "$@"
+  else
+    bash "$PROJECT_ROOT/scripts/with-bundled-node.sh" npm "$@"
+  fi
 }
 
 ensure_dependencies() {
+  if [[ "$MODE" == start || "$MODE" == doctor ]]; then
+    command -v node >/dev/null && command -v npm >/dev/null || die "C500 requires existing Node 20+ and npm; no installer is run"
+    return 0
+  fi
   bash "$PROJECT_ROOT/scripts/install-bundled-node.sh" >/dev/null
   if [[ ! -f "$PROJECT_ROOT/node_modules/ink/package.json" || ! -x "$PROJECT_ROOT/node_modules/@esbuild/linux-x64/bin/esbuild" ]]; then
     printf '[c500-test] Installing locked dependencies...\n'
@@ -82,7 +90,7 @@ case "$MODE" in
     ;;
   doctor)
     ensure_dependencies
-    # Doctor must always inspect the physical C550 path. Clear any mode
+    # Doctor must always inspect the physical MACA C500 path. Clear any mode
     # overrides left behind by a previous mock/simulation session.
     unset OPERATOR_LOCAL_C500_MOCK OPERATOR_LOCAL_C500_MOCK_SCENARIO \
       OPERATOR_LOCAL_C500_SIMULATION OPERATOR_SIMULATION \
@@ -94,7 +102,8 @@ case "$MODE" in
     export OPERATOR_LOCAL_C500_MOCK=1
     export OPERATOR_LOCAL_C500_MOCK_SCENARIO="${OPERATOR_LOCAL_C500_MOCK_SCENARIO:-mla-three-round}"
     stop_previous_runtime
-    run_npm run tester:c500
+    export OPERATOR_TEST_BACKEND=local-c500
+    run_npm run tester:c550:legacy
     ;;
   simulation)
     ensure_dependencies
@@ -108,7 +117,8 @@ case "$MODE" in
     export OPERATOR_RUNTIME_MODE=reference-fixture
     export OPERATOR_LOCAL_C500_MOCK_SCENARIO="${OPERATOR_LOCAL_C500_MOCK_SCENARIO:-mla-three-round}"
     stop_previous_runtime
-    run_npm run tester:c500
+    export OPERATOR_TEST_BACKEND=local-c500
+    run_npm run tester:c550:legacy
     ;;
   start)
     ensure_dependencies

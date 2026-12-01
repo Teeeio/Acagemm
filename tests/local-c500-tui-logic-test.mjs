@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
 import { deriveTuiViewModel, deriveWorkflowTopology, renderDashboardSnapshot, renderWorkflowTopologySnapshot, resolveDashboardCommand } from '../tools/local-c500-tester/tui-state.mjs';
 import { evaluateAcceptGate } from '../client-runtime/accept-gate.mjs';
+import { completeCorrectness } from '../client-runtime/correctness-coverage.mjs';
+import { createAutopilotStrictSourceService } from '../client-runtime/application/autopilot-strict-source-service.mjs';
+import { ensureRoundBudgetStarted, ROUND_BUDGET_MS } from '../client-runtime/round-budget-contract.mjs';
 
 const mission = (overrides = {}) => ({ id: 'MIS_TUI', title: 'MLA C550', goal: 'improve baseline by 20%', status: 'running', ...overrides });
 const task = (purpose, status = 'completed', value = null) => ({
@@ -21,6 +24,78 @@ assert.equal(idle.actions.feedback, false);
 assert.equal(idle.actions.export, false);
 assert.equal(resolveDashboardCommand({ input: ' ', viewModel: idle }), null);
 assert.equal(resolveDashboardCommand({ input: 'q', viewModel: idle }), 'quit');
+
+const pendingSnapshot = {
+  mission: mission({ executionMode: 'generate-only' }), tasks: [],
+  state: { stage: 'validation', missionPaused: true, baseline: { status: 'missing', materializer: { status: 'completed' } },
+    agent: { status: 'awaiting_action' }, iterationStats: { round: 0, loopStatus: 'paused_budget', loopStatusReason: 'round_budget',
+      pendingValidation: { status: 'awaiting_backend', missionId: 'MIS_TUI', candidateId: 'candidate-frozen', patchDigest: 'sha256:abc', manifestDigest: 'sha256:def' } } },
+};
+const waitingView = deriveTuiViewModel(pendingSnapshot);
+const expiredAttempt = structuredClone(pendingSnapshot);
+expiredAttempt.state.activeMissionId = 'MIS_TUI';
+expiredAttempt.state.agent = { runId: 'finished-generation', status: 'completed', resourceRelease: { confirmed: true } };
+ensureRoundBudgetStarted(expiredAttempt.state, { nowMs: Date.now() - ROUND_BUDGET_MS - 1 });
+assert.equal(resolveDashboardCommand({ input: 'a', viewModel: deriveTuiViewModel(expiredAttempt) }), 'newAttempt');
+expiredAttempt.state.workflowRecovery = { resourceRelease: { confirmed: false, status: 'quarantined', resources: [] } };
+assert.equal(deriveTuiViewModel(expiredAttempt).actions.newAttempt, false);
+assert.equal(deriveTuiViewModel(pendingSnapshot).actions.newAttempt, false, 'missing canonical clock must not offer a fresh attempt');
+const seededDraft = deriveTuiViewModel({ mission: mission({ executionMode: 'generate-only', attemptOrigin: { missionId: 'MIS_OLD' } }),
+  state: { missionPaused: true, agent: { status: 'idle' }, iterationStats: {} }, tasks: [] });
+assert.match(seededDraft.banner, /MIS_OLD.*按 Space 开始生成/);
+assert.ok(seededDraft.hotkeys.includes('[Space] 开始生成'));
+assert.equal(waitingView.statusLabel, 'awaiting_backend');
+assert.equal(waitingView.actions.resume, false);
+assert.equal(waitingView.actions.export, true);
+assert.equal(waitingView.actions.submitTest, false, 'an expired generation round cannot silently renew its clock');
+assert.match(waitingView.banner, /未测试.*原预算已阻塞/);
+const waitingTopology = deriveWorkflowTopology(pendingSnapshot);
+assert.equal(waitingTopology.currentNode.title, 'WAITING FOR TEST BACKEND');
+assert.equal(waitingTopology.currentNode.progress, null);
+assert.equal(waitingTopology.candidates.length, 1);
+assert.equal(waitingTopology.candidates[0].id, 'candidate-frozen');
+assert.equal(waitingTopology.candidates[0].gate, 'untested');
+assert.equal(waitingTopology.candidates[0].value, '--');
+assert.equal(waitingTopology.iterationNodes.test.status, 'pending');
+assert.equal(waitingTopology.iterationNodes.gate.status, 'pending');
+const submitSnapshot = structuredClone(pendingSnapshot);
+submitSnapshot.state.iterationStats.loopStatus = 'blocked';
+submitSnapshot.state.iterationStats.loopStatusReason = 'awaiting_backend';
+const submitView = deriveTuiViewModel(submitSnapshot);
+assert.equal(submitView.actions.submitTest, true);
+assert.equal(resolveDashboardCommand({ input: 't', viewModel: submitView }), 'submitTest');
+assert.equal(resolveDashboardCommand({ input: 't', viewModel: submitView, busy: true }), null);
+for (const status of ['baseline_running', 'candidate_running', 'results_ready', 'failed', 'cancelled', 'blocked']) {
+  const snapshot = structuredClone(submitSnapshot);
+  snapshot.state.iterationStats.pendingTest = { manifestDigest: 'sha256:def', status };
+  const view = deriveTuiViewModel(snapshot);
+  assert.equal(view.statusLabel, status);
+  assert.equal(view.actions.submitTest, false);
+  assert.equal(view.actions.export, true);
+  assert.equal(resolveDashboardCommand({ input: 'm', viewModel: view }), 'missions', 'testing never blocks navigation');
+  assert.doesNotMatch(view.banner, /未测试/);
+  assert.notEqual(deriveWorkflowTopology(snapshot).currentNode.title, 'WAITING FOR TEST BACKEND');
+}
+const resultSnapshot = structuredClone(submitSnapshot);
+resultSnapshot.state.iterationStats.pendingTest = { manifestDigest: 'sha256:def', status: 'results_ready', candidate: { taskId: 'test-1' } };
+assert.equal(resolveDashboardCommand({ input: 'f', viewModel: deriveTuiViewModel(resultSnapshot) }), 'settleTest');
+assert.equal(deriveTuiViewModel(resultSnapshot).actions.continueGeneration, false);
+resultSnapshot.state.iterationStats.pendingTest.status = 'settled';
+resultSnapshot.state.iterationStats.pendingFeedback = { manifestDigest: 'sha256:def', status: 'ready' };
+assert.equal(deriveTuiViewModel(resultSnapshot).actions.settleTest, false);
+assert.equal(resolveDashboardCommand({ input: 'r', viewModel: deriveTuiViewModel(resultSnapshot) }), 'continueGeneration');
+assert.match(deriveTuiViewModel(resultSnapshot).banner, /评价已记录/);
+resultSnapshot.state.iterationStats.pendingFeedback.status = 'blocked';
+assert.equal(deriveTuiViewModel(resultSnapshot).actions.continueGeneration, false);
+const generationFailure = deriveTuiViewModel({ mission: mission({ executionMode: 'generate-only' }), tasks: [], state: {
+  missionPaused: true, agent: { runId: 'failed-run', status: 'failed' },
+  iterationStats: { loopStatus: 'needs_human', loopStatusReason: 'candidate_generation_failed:CLAUDE_CANDIDATE_DIFF_EMPTY' },
+} });
+assert.equal(generationFailure.actions.resume, false, 'failed generation cannot offer a restart the API refuses');
+assert.equal(generationFailure.actions.publish, true, 'an independent new Mission remains available');
+assert.equal(deriveTuiViewModel({ mission: mission({ executionMode: 'generate-only' }), tasks: [], state: {
+  missionPaused: true, agent: { runId: null, status: 'idle' }, iterationStats: {},
+} }).actions.resume, true, 'a never-started saved generation draft may still use first-start admission');
 
 const runningSnapshot = {
   mission: mission(),
@@ -235,7 +310,7 @@ const decisionSnapshot = ({ environment, value }) => {
     iterationStats: { loopStatus: 'completed', round: 2 },
   };
   const gate = evaluateAcceptGate(state, {
-    benchmark: [{ profile: 'primary', environment: 'MetaX C550', value, unit: 'us', correctness: { passed: true, total: 24 } }],
+    benchmark: [{ profile: 'primary', environment: 'MetaX C550', value, unit: 'us', correctness: completeCorrectness(24) }],
     environment,
     tracer: { format: 'operator-trace/v1', status: 'completed', events: [] },
     profiler: { format: 'operator-profile/v1', status: 'completed', metrics: { kernelDurationUs: 12.5 } },
@@ -253,7 +328,7 @@ const decisionTasks = [task('baseline', 'completed', 100), task('candidate', 'co
   assert.equal(view.evidence.current.execution.kind, 'live');
   assert.equal(view.simulation, false, 'a shared-GPU development decision is not flattened into simulation');
   const dashboard = renderDashboardSnapshot({ state, mission: mission({ status: 'published' }), tasks: decisionTasks });
-  assert.match(dashboard, /  decision    operator-studio\.evidence-decision\/v1 · operator-studio\.evidence-policy\/2026-09-12 · benchmark\.evidenceDecision/);
+  assert.ok(dashboard.includes(`  decision    ${state.benchmark.evidenceDecision.schemaVersion} · ${state.benchmark.evidenceDecision.policyVersion} · benchmark.evidenceDecision`));
   assert.match(dashboard, /  execution   live · source local-shared-gpu · 不可发布/);
   assert.match(dashboard, /  correctness passed/);
   assert.match(dashboard, /  bench valid valid/);
@@ -313,3 +388,91 @@ for (let index = 0; index < 300; index += 1) {
 }
 
 console.log('[local-c500-tui-logic] state policy, commands, terminal UX, and 300 randomized snapshots passed');
+
+// --- baseline.source staleness filter ----------------------------------------
+// The persisted diagnostic is never deleted; only a stale run is hidden from the
+// current blocker display, and higher-priority error sources still win.
+const sourceFailure = (overrides = {}, details = {}) => ({
+  code: 'BASELINE_SOURCE_FAILED',
+  category: 'configuration',
+  message: 'no verifiable baseline source',
+  status: null,
+  phase: 'baseline.source',
+  retryable: false,
+  terminal: true,
+  stopPolicy: 'needs_human',
+  action: 'human decision required',
+  source: 'baseline-source',
+  occurredAt: '2026-09-01T00:00:00.000Z',
+  details: { missionId: 'MIS_TUI', runId: 'research-1', startedAt: '2026-08-31T09:00:00.000Z', status: null, researchStatus: 'failed', runPhase: 'synthesize', ...details },
+  ...overrides,
+});
+const sourceSnapshot = (state = {}) => ({
+  mission: mission({ status: 'needs_human' }),
+  state: {
+    activeMissionId: 'MIS_TUI',
+    iterationStats: { loopStatus: 'needs_human', loopStatusReason: 'baseline_source_unresolved' },
+    researchAgent: { runId: 'research-1', startedAt: '2026-08-31T09:00:00.000Z', status: 'failed', runPhase: 'synthesize' },
+    workflowFailure: sourceFailure(),
+    ...state,
+  },
+  tasks: [],
+});
+
+const currentSource = deriveTuiViewModel(sourceSnapshot());
+assert.equal(currentSource.failure?.code, 'BASELINE_SOURCE_FAILED', 'the current unresolved research is the blocker');
+assert.match(renderDashboardSnapshot(sourceSnapshot()), /error       BASELINE_SOURCE_FAILED: no verifiable baseline source/);
+
+// A different recorded run is stale: it stays in state but is not displayed.
+const staleRunSnapshot = sourceSnapshot({ researchAgent: { runId: 'research-2', startedAt: '2026-08-31T09:00:00.000Z', status: 'failed', runPhase: 'synthesize' } });
+const staleRun = deriveTuiViewModel(staleRunSnapshot);
+assert.equal(staleRunSnapshot.state.workflowFailure.phase, 'baseline.source', 'the diagnostic is still persisted');
+assert.equal(staleRun.failure, null, 'a stale research run is not the current blocker');
+assert.doesNotMatch(renderDashboardSnapshot(staleRunSnapshot), /BASELINE_SOURCE_FAILED/);
+
+// A new start time, a changed status, a different mission, a changed reason and a
+// wrong phase all hide the stale failure as well.
+assert.equal(deriveTuiViewModel(sourceSnapshot({ researchAgent: { ...sourceSnapshot().state.researchAgent, startedAt: '2026-08-31T09:30:00.000Z' } })).failure, null);
+assert.equal(deriveTuiViewModel(sourceSnapshot({ researchAgent: { ...sourceSnapshot().state.researchAgent, status: 'completed' } })).failure, null);
+assert.equal(deriveTuiViewModel(sourceSnapshot({ activeMissionId: 'MIS_OTHER', researchAgent: { runId: 'research-1', startedAt: '2026-08-31T09:00:00.000Z', status: 'failed', runPhase: 'synthesize' } })).failure, null);
+assert.equal(deriveTuiViewModel(sourceSnapshot({ iterationStats: { loopStatus: 'needs_human', loopStatusReason: 'baseline_materializer_failed' } })).failure, null);
+assert.equal(deriveTuiViewModel(sourceSnapshot({ workflowFailure: sourceFailure({}, { runId: '' }) })).failure, null, 'an empty recorded runId is never the current execution');
+assert.equal(deriveTuiViewModel(sourceSnapshot({ researchAgent: { runId: 'research-1', startedAt: '2026-08-31T09:00:00.000Z', status: 'failed', runPhase: 'acquire' } })).failure, null);
+
+// Materializer filtering and the existing precedence are unchanged.
+const materializerFailure = { phase: 'baseline.materializer', code: 'BASELINE_MATERIALIZER_FAILED', message: 'materializer failed', details: { missionId: 'MIS_TUI', runId: 'mat-1', startedAt: '2026-08-31T09:00:00.000Z', materializerStatus: 'failed' } };
+const staleMaterializer = deriveTuiViewModel({ mission: mission({ status: 'needs_human' }), state: { activeMissionId: 'MIS_TUI', iterationStats: { loopStatus: 'needs_human', loopStatusReason: 'baseline_materializer_failed' }, baseline: { materializer: { runId: 'mat-2', startedAt: '2026-08-31T09:00:00.000Z', status: 'failed' } }, workflowFailure: materializerFailure }, tasks: [] });
+assert.equal(staleMaterializer.failure, null, 'materializer filtering is unchanged');
+
+const higherPriority = deriveTuiViewModel(sourceSnapshot({
+  baseline: { status: 'failed', error: { code: 'LOCAL_C500_RUNNER_FAILED', message: 'CUDA out of memory' } },
+  benchmark: { status: 'failed', testTaskId: null, lastServiceError: { code: 'QUEUE_FAILED', message: 'queue rejected the task' } },
+}));
+assert.equal(higherPriority.failure.code, 'QUEUE_FAILED', 'benchmark.lastServiceError keeps priority over the workflow failure');
+const baselineWins = deriveTuiViewModel(sourceSnapshot({ baseline: { status: 'failed', error: { code: 'LOCAL_C500_RUNNER_FAILED', message: 'CUDA out of memory' } } }));
+assert.equal(baselineWins.failure.code, 'LOCAL_C500_RUNNER_FAILED', 'state.baseline.error keeps priority over the workflow failure');
+
+// The existing researchAgent fallback on the mission is honoured too.
+const missionFallback = deriveTuiViewModel({ mission: mission({ status: 'needs_human', researchAgent: { runId: 'research-1', startedAt: '2026-08-31T09:00:00.000Z', status: 'failed', runPhase: 'synthesize' } }), state: { activeMissionId: 'MIS_TUI', iterationStats: { loopStatus: 'needs_human', loopStatusReason: 'baseline_source_unresolved' }, workflowFailure: sourceFailure() }, tasks: [] });
+assert.equal(missionFallback.failure?.code, 'BASELINE_SOURCE_FAILED', 'the mission researchAgent fallback matches the recorded identity');
+console.log('[local-c500-tui-logic] stale baseline.source failures stay out of the current blocker');
+
+const realSourceService = createAutopilotStrictSourceService({
+  isStrictZeroSourceMission: () => true, isResearchAgentActive: () => false,
+  selectResearchBaselineSource: () => null, buildSemanticBaselineSource: () => null,
+  startResearch: () => { throw new Error('terminal diagnosis must not start research'); },
+  startBaseline: () => { throw new Error('unresolved source must not start baseline'); },
+  startMainRound: () => { throw new Error('unresolved source must not start candidate'); },
+  researchDirForMission: () => { throw new Error('diagnosis must not compute a workspace'); },
+});
+const serviceSnapshot = sourceSnapshot({ workflowFailure: null });
+const projectedSource = await realSourceService.advance({ state: serviceSnapshot.state, mission: serviceSnapshot.mission, candidate: null });
+assert.equal(projectedSource.action, 'needs_human');
+assert.equal(deriveTuiViewModel(serviceSnapshot).failure.code, 'BASELINE_SOURCE_UNRESOLVED', 'real service output reaches the TUI');
+serviceSnapshot.state.researchAgent.missionId = 'MIS_OTHER';
+assert.equal(deriveTuiViewModel(serviceSnapshot).failure, null, 'contradictory research ownership is not the current mission');
+delete serviceSnapshot.state.researchAgent.missionId;
+serviceSnapshot.state.iterationStats.loopStatus = 'running';
+assert.equal(deriveTuiViewModel(serviceSnapshot).failure, null, 'resumed execution hides the historical blocker');
+assert.equal(deriveTuiViewModel(sourceSnapshot({ workflowFailure: { phase: 'another.phase', code: 'OTHER', message: 'other failure' } })).failure.code, 'OTHER');
+console.log('[local-c500-tui-logic] real source-service projection and contradictory ownership passed');

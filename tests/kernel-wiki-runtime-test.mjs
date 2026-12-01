@@ -529,15 +529,23 @@ try {
       appendRuntimeEvent: () => {},
     }).runs;
     const blockedState = missionState();
-    const intent = commands.plan({ state: blockedState });
-    await assert.rejects(commands.prepare({
+    const intent = await commands.plan({ state: blockedState });
+    const failedPreparation = await commands.prepare({
       state: blockedState, body: { workspace: path.join(root, 'workspace-mission-1') }, intent,
-      recordIntent: async () => {}, runEffect: (effect) => effect(),
-    }), (error) => {
+      recordIntent: async () => {}, runEffect: () => assert.fail('a failed selection cannot start checkpoint/provider effects'),
+    });
+    assert.equal(failedPreparation.result.runId, null);
+    assert.equal(failedPreparation.payload.preparationFailure.error.code, 'ROUND_EXPERIENCE_FAILED');
+    assert.match(failedPreparation.payload.preparationFailure.error.message, /selection unavailable/u);
+    commands.apply(blockedState, failedPreparation.payload);
+    assert.equal(blockedState.missionPaused, true);
+    assert.equal(blockedState.iterationStats.roundExperienceStatus.status, 'failed');
+    const { throwPreparationFailure } = await import('../client-runtime/generation-preparation.mjs');
+    assert.throws(() => throwPreparationFailure(failedPreparation), error => {
       codedFailure(error);
-      assert.match(String(error?.message), /selection unavailable/u, 'the selection failure must surface instead of being swallowed');
+      assert.match(error.message, /selection unavailable/u, 'the saved failure must surface at the application boundary');
       return true;
-    }, 'a failing selection blocks the dependent Agent start');
+    });
     assert.equal(launches, 0, 'a selection failure blocks the dependent start');
 
     // The same wiring with the real service prepares and hands the frozen context on.
@@ -555,7 +563,7 @@ try {
       appendRuntimeEvent: () => {},
     }).runs;
     const workingState = missionState();
-    const workingIntent = working.plan({ state: workingState });
+    const workingIntent = await working.plan({ state: workingState });
     const prepared = await working.prepare({
       state: workingState, body: { workspace: path.join(root, 'workspace-mission-1') }, intent: workingIntent,
       recordIntent: async () => {}, runEffect: (effect) => effect(),
@@ -655,6 +663,11 @@ try {
     const unmatchedDigests = { patchDigest: '3'.repeat(64), packageDigest: '4'.repeat(64), environmentDigest: '5'.repeat(64), acceptanceDigest: '6'.repeat(64) };
     const OLD_ROUND = ROUND_ID;
     const NEW_ROUND = 'mission-1:round:2';
+    // Declared inputs of this CPU-only software fixture, never inferred from
+    // ranking expectations or a real hardware run. missionState has no frozen
+    // task spec, so both fresh requests explicitly use these same conditions.
+    const attemptScope = { operator: 'vector_add', hardware: ['nvidia-gpu'], architecture: ['sm86'],
+      dtype: ['float32'], shape: { N: 1024 } };
     // The attempt that already ran: a real, distinct run/candidate whose exact
     // modification+parameters+conditions are the four digests plus the execution
     // conditions, carried by the stored observation it produced.
@@ -671,9 +684,9 @@ try {
       ...digests, hardware: 'nvidia-gpu', architecture: 'sm86', executionMode: 'gpu',
       outcome: 'failed', operation: 'benchmark', ...overrides,
     });
-    const observation = (title, value) => ({
+    const observation = (title, value, scope = attemptScope) => ({
       projectId: PROJECT, visibility: 'project', title, content: `${title}: bound execution observation.`,
-      author: 'engineer', scope: { hardware: ['nvidia-gpu'], architecture: ['sm86'] }, evidence: value,
+      author: 'engineer', scope: structuredClone(scope), evidence: value,
     });
     // A completed attempt, carried consistently in the live benchmark and in the
     // committed run history, exactly like the production archive.
@@ -704,12 +717,12 @@ try {
       for (const record of scenario.records) {
         // recordObservation resolves to `{experience, created}` (frozen by the
         // existing experience tests); only the import wrapper needs resultOf.
-        created[record.key] = (await experienceService.recordObservation(observation(record.title, record.evidence))).experience;
+        created[record.key] = (await experienceService.recordObservation(observation(record.title, record.evidence, record.scope))).experience;
         tick += 60_000;
       }
       const previousContext = await experienceService.retrieve({
         projectId: PROJECT, missionId: 'mission-1', roundId: OLD_ROUND,
-        scope: { hardware: ['nvidia-gpu'], architecture: ['sm86'] },
+        scope: structuredClone(attemptScope),
       });
       const current = scenario.current;
       const status = scenario.status ?? 'complete';
@@ -742,7 +755,11 @@ try {
         return true;
       });
       state.benchmark = structuredClone(attemptOf(current, status));
-      const context = await roundServiceFor(experienceService).prepare({ state, mission: missionOf(state), roundId: NEW_ROUND });
+      const context = await roundServiceFor(experienceService).prepare({ state, mission: missionOf(state), roundId: NEW_ROUND,
+        scope: structuredClone(attemptScope) });
+      assert.equal(context.scope.operator, attemptScope.operator);
+      assert.deepEqual(context.scope.dtype, attemptScope.dtype);
+      assert.deepEqual(context.scope.shape, attemptScope.shape);
       const selection = state.iterationStats.roundExperienceSelection;
       return {
         state, created, context, selection, previousContext,
@@ -758,6 +775,17 @@ try {
       { key: 'bound', title: 'Repeated attempt observation', evidence: oldEvidence() },
     ];
     const bound = (label, current, status) => prepared(`repeat-${label}`, { current, status, ids: ['EXP-9', 'EXP-1'], records });
+
+    const untyped = await prepared('repeat-untyped-excluded', {
+      current: currentEvidence(unmatchedDigests), status: 'complete', ids: ['EXP-UNTYPED'],
+      records: [{ key: 'legacy', title: 'Untyped hardware observation', evidence: oldEvidence(),
+        scope: { hardware: ['nvidia-gpu'], architecture: ['sm86'] } }],
+    });
+    assert.ok(untyped.created.legacy, 'untyped original data is still stored and readable');
+    assert.deepEqual(untyped.created.legacy.scope.dtype, [], 'a typed query cannot fill the original observation dtype');
+    assert.deepEqual(untyped.created.legacy.scope.shape, {}, 'a typed query cannot fill the original observation shape');
+    assert.deepEqual(untyped.previousContext.items, [], 'fresh retrieve rejects the untyped hardware observation');
+    assert.deepEqual(untyped.context.items, [], 'fresh round selection rejects the same untyped hardware observation');
 
     // Baseline: an attempt whose digests match neither stored record claims no
     // repeat, so the newer bound record is served first.
@@ -838,3 +866,119 @@ try {
   assert.ok(path.basename(resolved).startsWith('operator-wiki-runtime-'));
   await rm(resolved, { recursive: true, force: true });
 }
+
+// BEGIN unified-knowledge-p2 real isolated Product HTTP checks.
+// This owns only temporary CPU fixture processes. No model, external URL or GPU.
+{
+  const fsP2 = await import('node:fs/promises');
+  const { createHash } = await import('node:crypto');
+  const scratchP2 = await mkdtemp(path.join(os.tmpdir(), 'operator-knowledge-p2-http-'));
+  const dataP2 = path.join(scratchP2, 'data'), runtimeP2 = path.join(scratchP2, 'runtime'), projectP2 = path.join(scratchP2, 'project');
+  const storeP2 = path.join(runtimeP2, 'experiences', 'experiences.json'), stateP2 = path.join(dataP2, 'mock-db.json');
+  const NOW = '2026-10-20T06:00:00.000Z', d = char => char.repeat(64);
+  const priorFailed = failed, priorPassed = passed;
+  let childP2, seedP2, stderrP2 = '', spawnError;
+  const stopOwned = async child => {
+    if (!child || !Number.isSafeInteger(child.pid) || child.exitCode !== null || child.signalCode !== null) return;
+    await new Promise((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error('owned P2 CPU process did not exit after SIGTERM')), 5000);
+      child.once('exit', () => { clearTimeout(timer); resolve(); });
+      child.kill('SIGTERM');
+    });
+    assert.ok(child.exitCode !== null || child.signalCode !== null, 'the owned process has actual exit evidence');
+  };
+  const ownedFiles = async () => {
+    const result = {};
+    const visit = async (dir, relative = '') => {
+      for (const item of await fsP2.readdir(dir, { withFileTypes: true })) {
+        const rel = relative ? `${relative}/${item.name}` : item.name;
+        if (rel === 'runtime/experiences' || rel.startsWith('runtime/experiences/')) continue;
+        const full = path.join(dir, item.name); assert.equal(item.isSymbolicLink(), false);
+        if (item.isDirectory()) await visit(full, rel);
+        else if (item.isFile()) { const bytes = await readFile(full); result[rel] = { bytes: bytes.length, sha256: createHash('sha256').update(bytes).digest('hex') }; }
+      }
+    };
+    await visit(scratchP2); return result;
+  };
+  const scope = () => ({ tags: [], hardware: ['cpu'], dtype: ['float32'], shape: { N: 32 }, operator: 'reduce_sum' });
+  const metadata = sourceType => ({ schemaVersion: 'operator-studio.knowledge-metadata/v1', type: 'method',
+    provenance: { sourceType, sources: [{ reference: `source://p2/${sourceType}`, version: 'v1', digest: d('a') }], processing: [{ method: sourceType === 'community-code' ? 'machine' : 'human', actor: 'p2-curator', reference: `artifact://p2/${sourceType}`, digest: d('b') }] },
+    review: { status: 'reviewed', reviewer: 'p2-maintainer', reviewedAt: NOW }, applicability: { structures: ['row-reduction'], dtypes: ['float32'], layouts: ['contiguous'], hardware: ['cpu'], architectures: [], capabilities: [], software: [], shape: [{ dimension: 'N', equals: 32 }] },
+    procedure: { action: 'Change one width only.', expectedObservation: 'Compare matched latency.', failureCondition: 'Wrong result or unstable measurements.', validationMethod: 'Retain full correctness and performance acceptance.' }, relations: [] });
+  const material = sourceType => ({ schemaVersion: 'operator-studio.knowledge-import/v1', sourceKey: `p2-http-${sourceType}`, entries: [{ key: 'method', title: `${sourceType} method`, content: 'CPU fixture reference; no real performance claim.', scope: scope(), knowledgeMetadata: metadata(sourceType), evidenceRefs: [`artifact://p2/${sourceType}/raw`] }] });
+  try {
+    await test('P2 official community and Wiki import/update/probe/manual feedback cross the real Product HTTP path without Mission effects', async () => {
+      await mkdir(projectP2, { recursive: true });
+      const socket = createServer(); await new Promise(resolve => socket.listen(0, '127.0.0.1', resolve)); const port = socket.address().port; await new Promise(resolve => socket.close(resolve));
+      const env = childEnv(port, { OPERATOR_DATA_DIR: dataP2, OPERATOR_RUNTIME_DIR: runtimeP2, OPERATOR_RUNTIME_MODE: 'reference-fixture', OPERATOR_LOCAL_C500_DIR: path.join(scratchP2, 'tasks'), P2_PROJECT_ROOT: projectP2 });
+      // The existing seed/project/save public fixture APIs execute in their own
+      // environment-bound process; no second Runtime workflow is introduced.
+      const seedCode = `import {createSeedState,createProject,saveState} from './client-runtime/state-store.mjs'; const state=createSeedState(); const project=createProject(state,{name:'P2 isolated knowledge project',repository:process.env.P2_PROJECT_ROOT,root:process.env.P2_PROJECT_ROOT}); await saveState(state); console.log('P2_PROJECT:'+JSON.stringify({id:project.id}));`;
+      const seeded = await new Promise((resolve, reject) => {
+        let output = '', errors = ''; seedP2 = spawn(process.execPath, ['--input-type=module', '--eval', seedCode], { cwd: path.resolve(import.meta.dirname, '..'), windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'], env });
+        const timer = setTimeout(() => { seedP2.kill('SIGTERM'); reject(new Error('P2 isolated seed did not complete before 15-second deadline')); }, 15000);
+        seedP2.once('error', error => { clearTimeout(timer); reject(error); }); seedP2.stdout.on('data', data => { output += data; }); seedP2.stderr.on('data', data => { errors += data; });
+        seedP2.once('close', code => { clearTimeout(timer); if (code !== 0) reject(new Error(`P2 seed exited ${code}: ${errors}`)); else resolve(output); });
+      });
+      const markers = seeded.split(/\r?\n/).filter(line => line.startsWith('P2_PROJECT:')); assert.equal(markers.length, 1); const projectId = JSON.parse(markers[0].slice('P2_PROJECT:'.length)).id;
+      childP2 = spawn(process.execPath, ['client-runtime/local-server.mjs'], { cwd: path.resolve(import.meta.dirname, '..'), windowsHide: true, stdio: ['ignore', 'ignore', 'pipe'], env });
+      childP2.once('error', error => { spawnError = error; }); childP2.stderr.on('data', data => { stderrP2 += data; });
+      const origin = `http://127.0.0.1:${port}`, base = `/api/projects/${encodeURIComponent(projectId)}/experiences`;
+      let healthy = false;
+      for (let attempt = 0; attempt < 150; attempt++) { if (spawnError) throw spawnError; assert.equal(childP2.exitCode, null, stderrP2); if (await available(`${origin}/api/health`)) { healthy = true; break; } await sleep(100); }
+      assert.equal(healthy, true, stderrP2);
+      const http = async (suffix = '', body, method = body === undefined ? 'GET' : 'POST') => {
+        const response = await fetch(origin + base + suffix, { method, ...(body === undefined ? {} : { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }) });
+        const text = await response.text(); return { status: response.status, body: text ? JSON.parse(text) : null };
+      };
+      const stateBefore = await readFile(stateP2, 'utf8'), filesBefore = await ownedFiles();
+      const records = [];
+      const importMaterial = async value => {
+        const preview = await http('/import/preview', { material: value, author: 'p2-maintainer' }); assert.equal(preview.status, 200, JSON.stringify(preview.body));
+        const result = await http('/import/apply', { material: value, preview: preview.body, author: 'p2-maintainer' }); assert.equal(result.status, 200, JSON.stringify(result.body));
+        return { preview: preview.body, result: result.body };
+      };
+      for (const sourceType of ['official-document', 'community-code']) {
+        const value = material(sourceType), first = await importMaterial(value); assert.equal(first.result.created, 1); assert.equal(first.result.updated, 0);
+        const id = first.preview.actions[0].id, v1 = (await http(`/${encodeURIComponent(id)}`)).body.experience;
+        assert.equal(v1.version, 1); assert.equal(v1.projectId, projectId); assert.equal(v1.source, 'human'); assert.equal(v1.verification.publishable, false);
+        const bytes = await readFile(storeP2, 'utf8'), repeated = await importMaterial(value); assert.equal(repeated.result.created, 0); assert.equal(repeated.result.updated, 0); assert.equal(repeated.result.unchanged, 1); assert.equal(await readFile(storeP2, 'utf8'), bytes);
+        const revision = structuredClone(value); revision.entries[0].content += ' Reviewed revision.'; revision.entries[0].knowledgeMetadata.provenance.sources.push({ reference: `source://p2/${sourceType}/revision`, version: 'v2', digest: d('c') });
+        const updated = await importMaterial(revision); assert.equal(updated.result.updated, 1); assert.equal(updated.preview.actions[0].id, id);
+        const v2 = (await http(`/${encodeURIComponent(id)}`)).body.experience; assert.equal(v2.version, 2); assert.deepEqual(v2.knowledgeMetadata.provenance.sources.slice(0, 1), v1.knowledgeMetadata.provenance.sources);
+        assert.equal(v2.knowledgeMetadata.provenance.processing[0].method, sourceType === 'community-code' ? 'machine' : 'human');
+        assert.deepEqual((await http(`/${encodeURIComponent(id)}?version=1`)).body.experience, v1);
+        records.push({ sourceType, id, version: 2, material: revision });
+      }
+      const wiki = snapshotFor([coveragePage('P2 Wiki method fixture.')], [architectureReview('tail-handling')]);
+      const wikiFirst = await http('/import-kernel-wiki', { snapshot: wiki, author: 'p2-maintainer' }); assert.equal(wikiFirst.status, 200, JSON.stringify(wikiFirst.body)); assert.equal(wikiFirst.body.created, 1); const wikiId = wikiFirst.body.records[0].id;
+      const wikiBytes = await readFile(storeP2, 'utf8'), wikiRepeat = await http('/import-kernel-wiki', { snapshot: wiki, author: 'p2-maintainer' }); assert.equal(wikiRepeat.body.unchanged, 1); assert.equal(await readFile(storeP2, 'utf8'), wikiBytes);
+      const wikiUpdated = await http('/import-kernel-wiki', { snapshot: snapshotFor([coveragePage('P2 Wiki revised fixture.')], [architectureReview('tail-handling')]), author: 'p2-maintainer' }); assert.equal(wikiUpdated.status, 200); assert.equal(wikiUpdated.body.updated, 1); assert.equal(wikiUpdated.body.records[0].id, wikiId); assert.equal(wikiUpdated.body.records[0].version, 2);
+      assert.equal((await http(`/${encodeURIComponent(wikiId)}?version=1`)).body.experience.version, 1);
+      for (const sourceType of ['official-document', 'community-code', 'kernel-wiki']) { const filtered = await http(`?source=${encodeURIComponent(sourceType)}`); assert.equal(filtered.status, 200); assert.equal(filtered.body.experiences.length, 1); }
+      const methods = await http('?type=method&hardware=cpu&status=active'); assert.equal(methods.body.experiences.length, 2);
+      const stale = await http('/import/preview', { material: records[0].material, author: 'p2-maintainer' }); assert.equal(stale.status, 200);
+      const extra = await http('', { title: 'Unrelated human advice', content: 'Force one legitimate repository revision conflict.', author: 'maintainer', scope: scope() }); assert.equal(extra.status, 201);
+      const beforeConflict = await readFile(storeP2, 'utf8'); const conflict = await http('/import/apply', { material: records[0].material, preview: stale.body, author: 'p2-maintainer' }); assert.equal(conflict.status, 409); assert.equal(conflict.body.code, 'KNOWLEDGE_IMPORT_PREVIEW_CONFLICT'); assert.equal(await readFile(storeP2, 'utf8'), beforeConflict);
+      const annotation = { title: 'P2 human limitation', content: 'A proposal only; no measured result is asserted.', author: 'maintainer', scope: scope(), feedback: { schemaVersion: 'operator-studio.knowledge-feedback/v1', type: 'manual', knowledge: [{ id: records[0].id, version: 2 }], category: 'limitation' } };
+      const note = await http('/annotations', annotation); assert.equal(note.status, 200, JSON.stringify(note.body)); assert.equal(note.body.experience.kind, 'annotation'); assert.equal(note.body.experience.source, 'human'); assert.equal(note.body.experience.verification.publishable, false);
+      const noteRead = await http(`/${encodeURIComponent(note.body.experience.id)}`); assert.deepEqual(noteRead.body.experience, note.body.experience); assert.equal((await http('?type=annotation')).body.experiences.length, 1);
+      const beforeProbe = await readFile(storeP2, 'utf8');
+      const probe = await http('/probe', { query: { missionId: 'p2-label-not-a-created-mission', roundId: 'p2-probe-round', scope: { hardware: ['nvidia-gpu'], architecture: ['sm86'] }, selection: { policyVersion: WIKI_SELECTION_POLICY_VERSION, features: [{ kind: 'technique', value: 'vectorization', basis: 'Fixed P2 CPU query; no measured bottleneck.' }], target: { hardware: ['nvidia-gpu'], architecture: ['sm86'], capabilities: [], software: [] } } } });
+      assert.equal(probe.status, 200, JSON.stringify(probe.body)); assert.equal(probe.body.context.projectId, projectId); assert.equal(probe.body.context.missionId, 'p2-label-not-a-created-mission'); assert.ok(probe.body.context.items.some(row => row.id === wikiId)); assert.equal(await readFile(storeP2, 'utf8'), beforeProbe);
+      const forged = structuredClone(annotation); forged.source = 'application'; assert.equal((await http('/annotations', forged)).status, 400); assert.equal(await readFile(storeP2, 'utf8'), beforeProbe);
+      const forgedAccess = await http('/probe', { query: { projectId: 'other-project', allowedProjectIds: ['other-project'] } }); assert.equal(forgedAccess.status, 400); assert.equal(await readFile(storeP2, 'utf8'), beforeProbe);
+      assert.equal(await readFile(stateP2, 'utf8'), stateBefore, 'Runtime state includes all Mission, Agent and original clock identities');
+      assert.deepEqual(await ownedFiles(), filesBefore, 'knowledge operations change no queue, Runtime state or other owned file');
+      assert.deepEqual((await readdir(path.join(runtimeP2, 'experiences'))).sort(), ['experiences.json'], 'same existing repository only, no new persistence path');
+      await stopOwned(childP2); assert.equal(await readFile(stateP2, 'utf8'), stateBefore); assert.deepEqual(await ownedFiles(), filesBefore);
+      console.log('[unified-knowledge-p2] Real Product HTTP import, history, manual feedback and read-only D probe: CPU chain only, no Agent use or hardware benefit claim.');
+    });
+  } finally {
+    await stopOwned(childP2); await stopOwned(seedP2);
+    const resolved = path.resolve(scratchP2); assert.ok(resolved.startsWith(path.resolve(os.tmpdir()) + path.sep)); assert.ok(path.basename(resolved).startsWith('operator-knowledge-p2-http-')); await rm(resolved, { recursive: true, force: true });
+  }
+  if (failed > priorFailed) process.exitCode = 1;
+  console.log(`Unified P2 Product HTTP: ${passed - priorPassed} passed, ${failed - priorFailed} failed; CPU chain only.`);
+}
+// END unified-knowledge-p2 real isolated Product HTTP checks.

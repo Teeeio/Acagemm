@@ -41,7 +41,7 @@ const { createBenchmarkPackagePreparer } = await import('../client-runtime/appli
 const { createBenchmarkCommands } = await import('../client-runtime/application/benchmark-command.mjs');
 const { createOperatorTestQueue } = await import('../client-runtime/operator-test-queue.mjs');
 const { createSharedGpuExperienceVerifier } = await import('../client-runtime/application/shared-gpu-experience-verifier.mjs');
-const { SHARED_GPU_PACKAGE_ADAPTER } = await import('../client-runtime/local-shared-gpu-package-adapter.mjs');
+const { SHARED_GPU_PACKAGE_ADAPTER, SHARED_GPU_PACKAGE_PORT } = await import('../client-runtime/local-shared-gpu-package-adapter.mjs');
 
 const queues = [];
 
@@ -223,7 +223,7 @@ const createChain = ({ name, admission = createAdmission(), withOracle = true, b
   const queuePath = path.join(tempRoot, chainName, 'operator-test-queue.jsonl');
   const store = createStoreDouble(admission);
   const artifactAdapter = artifactAdapterDouble(true);
-  const preparer = createBenchmarkPackagePreparer({ executionPackageStore: store, packageAdapter: SHARED_GPU_PACKAGE_ADAPTER });
+  const preparer = createBenchmarkPackagePreparer({ executionPackageStore: store, packageAdapter: SHARED_GPU_PACKAGE_ADAPTER, packagePort: SHARED_GPU_PACKAGE_PORT });
   const preparerInputs = [];
   // The command receives the exported production port; the wrapper only records the
   // exact input the composition would have passed, so case 2 can replay a real request.
@@ -541,8 +541,22 @@ await runCase('composition-root-wiring', async () => {
   const preparerArgs = balancedCallArguments(source, 'createBenchmarkPackagePreparer');
   assert.match(preparerArgs, /(?:^|[,{\s])executionPackageStore\s*(?=[,}]|$)|executionPackageStore\s*:\s*executionPackageStore\b/u,
     'the port must receive the composition-root execution package store');
-  assert.match(preparerArgs, /(?:^|[,{\s])packageAdapter\s*:\s*SHARED_GPU_PACKAGE_ADAPTER\s*(?=[,}]|$)/u,
-    'the port must receive the frozen SHARED_GPU_PACKAGE_ADAPTER identity constant as packageAdapter');
+  assert.match(source, /const packageAdapterIdentity = acceleratorBackend\?\.adapter \|\| SHARED_GPU_PACKAGE_ADAPTER/u,
+    'identity selection must use the accelerator-owned constant and preserve the frozen shared-GPU fallback');
+  assert.match(preparerArgs, /(?:^|[,{\s])packageAdapter\s*:\s*packageAdapterIdentity\s*(?=[,}]|$)/u,
+    'the port must receive the selected frozen identity, not an adapter implementation instance');
+
+  // The port mapping travels with the adapter that implements it: the preparation
+  // layer must not fall back to a hardcoded Python/NVIDIA combination when no mapping
+  // is injected, so the composition root has to supply the adapter-owned one.
+  assert.match(source, /const packagePort = acceleratorBackend\?\.packagePort \|\| SHARED_GPU_PACKAGE_PORT/u,
+    'port selection must use the same accelerator-owned mapping and preserve the shared-GPU fallback');
+  assert.match(preparerArgs, /(?:^|[,{\s])packagePort\s*(?=[,}]|$)/u,
+    'the port must receive the selected adapter-owned packagePort mapping');
+  assert.doesNotMatch(preparerArgs, /(?:^|[,{\s])packagePort\s*:\s*(?:\{|\[|sharedGpuPackageAdapter\b|executionPackageStore\b|localBackend\b)/u,
+    'the port must not receive an inline or borrowed mapping in place of the adapter-owned one');
+  assert.match(source, /import\s*\{[^}]*\bSHARED_GPU_PACKAGE_PORT\b[^}]*\}\s*from\s*'\.\/local-shared-gpu-package-adapter\.mjs'/u,
+    'the composition root must import the port mapping from the adapter module that owns it');
   assert.doesNotMatch(preparerArgs, /(?:^|[,{\s])packageAdapter\s*:\s*(?:sharedGpuPackageAdapter|executionPackageStore|localBackend|operatorTestQueue)\b/u,
     'the port must not receive an adapter instance or another composition-root object in place of the identity constant');
 

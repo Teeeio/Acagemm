@@ -8,6 +8,8 @@ const workflowTerms = [
   'profiler', 'tracer', 'correctness', '回归', '候选', 'patch', 'diff', '测试', '验证',
   '继续', '重试', '重新运行', '回退', '撤回', '采用', '比较', '分析',
   'rerun', 'retry', 'resume', 'isolation check',
+  'optimize', 'optimise', 'optimization', 'minimize', 'maximize', 'accelerate',
+  'latency', 'throughput', 'performance', 'validate', 'verification',
 ];
 
 const clearlyUnrelatedTerms = [
@@ -31,21 +33,22 @@ const missionContextText = (mission = {}) => [
   ...(mission.hardware || []),
 ].filter(Boolean).join(' ').toLowerCase();
 
-export function evaluateMissionIntent(goal, mission = {}) {
+export function evaluateMissionIntent(goal, mission = {}, { structuredOperator } = {}) {
   const raw = String(goal || '').trim();
   const text = raw.toLowerCase();
   const context = missionContextText(mission);
+  const declaredOperator = String(mission.operatorProfile?.operator || mission.operator || '').trim().toLowerCase();
   const suggestion = mission.id === 'MIS_01JH7R' || /mla|paged.*attention/.test(context)
     ? MLA_OPTIMIZATION_TEST_GOAL
-    : `优化 ${mission.title || '当前算子'} 在 ${(mission.hardware || ['目标硬件']).join(' 和 ')} 上的 ${mission.metric || '目标性能指标'}，说明目标 shape、正确性门禁、性能阈值和允许修改的仓库范围。`;
+    : `优化 ${declaredOperator || '当前算子'} 在 ${(mission.hardware || ['目标硬件']).join(' 和 ')} 上的 ${mission.metric || '目标性能指标'}。其余必填配置在对应分类中检查。`;
 
   if (!raw) {
     return {
       status: 'needs_clarification',
       code: 'MISSION_INTENT_EMPTY',
       title: '还不能启动 Agent',
-      message: '请输入算子、目标硬件、性能指标和验收条件。',
-      missing: ['算子或 Kernel', '目标硬件', '性能指标', 'Accept Gate'],
+      message: '请输入算子对象和优化、诊断或验证动作。',
+      missing: ['算子或 Kernel', '优化、诊断或验证动作'],
       suggestions: [suggestion],
     };
   }
@@ -72,7 +75,16 @@ export function evaluateMissionIntent(goal, mission = {}) {
     };
   }
 
-  const hasDomain = includesAny(text, domainTerms) || domainTerms.some((term) => context.includes(term) && text.includes(term));
+  // Generic Missions carry the operator's real name. Requiring it to also be in
+  // a fixed vocabulary rejected affine_relu, gather, custom fusions, etc.
+  // Free text must still establish an operator and a workflow action. Only a
+  // Run Service-verified, matching frozen operator may supply the omitted name;
+  // a title or inferred objective alone is insufficient. Actions stay in goal.
+  const namesDeclaredOperator = declaredOperator.length > 1 && declaredOperator.length <= 128
+    && text.includes(declaredOperator);
+  const hasStructuredOperator = declaredOperator.length > 1 && declaredOperator.length <= 128
+    && String(structuredOperator || '').trim().toLowerCase() === declaredOperator;
+  const hasDomain = includesAny(text, domainTerms) || namesDeclaredOperator || hasStructuredOperator;
   const hasWorkflow = includesAny(text, workflowTerms);
   const isContextualFollowUp = /^(继续|重试|重新运行|运行测试|生成\s*patch|回退|撤回|采用|比较候选|rerun|retry|resume)/i.test(raw);
 
@@ -87,21 +99,22 @@ export function evaluateMissionIntent(goal, mission = {}) {
     };
   }
 
+  const missing = [
+    ...(hasDomain ? [] : ['算子或 Kernel']),
+    ...(hasWorkflow ? [] : ['优化、诊断或验证动作']),
+  ];
   return {
     status: 'needs_clarification',
     code: 'MISSION_INTENT_NEEDS_CLARIFICATION',
     title: '目标信息不足',
-    message: '当前输入无法同时确认算子对象和优化动作，Agent 尚未启动。请补充目标 shape、指标或验收门禁。',
-    missing: [
-      ...(hasDomain ? [] : ['算子或 Kernel']),
-      ...(hasWorkflow ? [] : ['优化、诊断或验证动作']),
-    ],
+    message: `当前输入缺少明确的${missing.join('和')}，Agent 尚未启动。请在目标中补充对应信息。`,
+    missing,
     suggestions: [suggestion],
   };
 }
 
-export function assertMissionIntent(goal, mission) {
-  const result = evaluateMissionIntent(goal, mission);
+export function assertMissionIntent(goal, mission, options) {
+  const result = evaluateMissionIntent(goal, mission, options);
   if (result.status === 'accepted') return result;
   const error = new Error(result.message);
   error.status = 422;

@@ -15,8 +15,10 @@ assert.deepEqual(resolveLocalC500LaunchMode(simulationEnv), {
   id: 'full-simulation',
   simulation: true,
   mock: true,
+  sharedGpu: false,
   hardwareMock: false,
   liveHardware: false,
+  publishable: false,
   scenario: 'mla-three-round',
   label: 'full simulation',
 });

@@ -11,3 +11,5 @@ the preceding Agent completion together. Other failures still propagate,
 including journal/storage failures and lookalike wire codes. Autopilot reports
 `needs_human`, not an applied-candidate action. Existing human feedback/stop and
 budget rules remain authoritative; this outcome grants no policy override.
+
+Baseline recovery with no verified candidate: after assertResourcesReleased and a guard against pending candidate diffs, the continuation view marks the old client baseline action completed before startMainRound. Its runId remains available to ordinary archival; clocks, baseline, best bytes and matrix remain unchanged. Forward the exact candidateValidation code/detail automatically, including undeclared filenames, so the next Agent can remove temporary probes or declare real dependencies without changing admission. Unreleased owners and pending candidates cannot use this route.

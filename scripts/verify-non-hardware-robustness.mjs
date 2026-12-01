@@ -48,6 +48,8 @@ const checks = [
   'test:prompt-audit',
   'test:shared-gpu-target-probe',
   'test:shared-gpu-acceptance',
+  'test:local-core-acceptance',
+  'test:run-g-local-core-batch',
   'test:model-observation',
   'test:model-observation-acceptance',
   'test:shared-gpu-model-collector',
@@ -71,6 +73,9 @@ const checks = [
   'test:release',
   'test:smoke',
   'test:shared-gpu-failure-result',
+  'test:shared-gpu-build-env',
+  'test:correctness-prefix',
+  'test:experiment-brief',
   'test:failed-execution-feedback',
   'test:failed-execution-boundary',
 ];

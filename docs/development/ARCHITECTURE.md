@@ -1,6 +1,38 @@
 # Development Architecture
 
+Opt-in `iterationPolicy.kind=agent-directed-v1` keeps the same Mission, Run
+command journal, immutable candidate store, serialized test queue and Accept Gate.
+One writing Agent chooses an independent branch while older immutable candidates
+are tested. Candidate-run evidence views bind every result to its original source,
+feedback cutoff and clock; they never restore a late result over the current
+Workspace or Agent. The existing pending-test progress service schedules bounded
+continuations. Sync uses a window of one; async supports two or three. Legacy
+Missions remain on their original path. See
+[`agent-directed-iteration.md`](../../client-runtime/agent-directed-iteration.md).
+
+The optional candidate test funnel is part of the same runner invocation and
+frozen test specification. Partial correctness and light performance can screen
+out a candidate but cannot produce a complete verdict, retained best or publication
+evidence. Promotion continues into the unchanged full matrix. See
+[`tools/local-c500-runner.md`](../../tools/local-c500-runner.md).
+
 ## Production Path
+
+已完成任务修改目标通过 TUI → continuation API → journal 创建关联的新暂停
+Mission；复用精确冻结源码和原独立参考字节，不继承旧成绩、不续期旧预算。
+创建后由既有 Run 入口显式启动。见
+[目标续接合同](../../client-runtime/application/mission-continuation-service.md)。
+
+过期候选的显式新尝试同样经过 TUI → API → journal：纯领域规划新 Mission，
+注入的工作区端口拷贝冻结字节并原子发布，纯状态转换保存/选中新任务。
+新任务保持暂停，另行显式启动；原任务预算和回执保留，轨迹关联父子来源。
+见 [新尝试合同](../../client-runtime/pending-attempt.md)。
+
+冻结候选通过现有测试队列返回后，显式反馈命令核对源文件和任务身份，复用
+Accept Gate、current best 与轮次结算。继续命令复用 journaled Agent 启动及
+`roundFacts` 提示词入口；每个新候选仍先冻结、后测试。见
+[反馈领域合同](../../client-runtime/pending-feedback.md)。工作区冲突保留双方证据，
+不自动恢复文件、不重置失败轮次预算，也不因接收结果自动启动 Agent。
 
 ```text
 Ink TUI
@@ -19,7 +51,9 @@ The current development and acceptance execution backend is the local shared NVI
 or the hardware-free CPU E2E runner. Shared-GPU runs perform real correctness and benchmark
 measurement on the local development host, so they are usable for local development
 measurement; they are **nonpublishable live development evidence** (`publishable=false`).
-A real source does not grant publication authority. `C500` / `C550` local runners remain
+A real source does not grant publication authority. The dedicated MACA C500 and Ascend910B adapters use the same execution-package,
+local supervisor and serialized queue ports. They remain machine-unverified and
+nonpublishable until explicit target qualification. `C550` local runners remain
 retained compatibility/historical adapters; their state and evidence keep their original
 target and version identity, and whether a given record passes a current Gate is judged from
 that target/version/evidence qualification rather than from the label alone. They are not the
@@ -47,7 +81,12 @@ The removed standalone local CLI workflow is not a supported architecture. New c
 | `client-runtime/operator-test-evidence.mjs` | in-memory test evidence and decision projection | persistence, queue/provider execution |
 | `client-runtime/state-workspace.mjs` | layout, fixture and checkpoint adapter | Gate rules, state-store imports |
 | `client-runtime/state-snapshot-storage.mjs` | raw snapshot I/O and injected storage bootstrap | schema/version policy, workflow decisions |
+| `client-runtime/iteration-trace.mjs` | pure history projection and pre-truncation outbox | storage, evaluation, execution |
+| `client-runtime/iteration-evaluation.mjs` | deterministic descriptive evaluation of committed history | new Gate verdicts, workflow effects, storage, developer-tool dependencies |
+| `client-runtime/experiment-memory.mjs` | pure trusted experiment binding and prepared memory-use audit | storage, Provider effects, queue/Gate verdicts |
+| `client-runtime/iteration-trace-store.mjs` | content-addressed history and committed-head queries | workflow/Gate rules, hardware execution |
 | `client-runtime/operator-test-queue.mjs` | serialized task lifecycle and queue persistence | Mission policy and UI |
+| `client-runtime/pending-test-contract.mjs` | frozen candidate admission, original-clock and source/provenance binding | queue execution, workspace mutation, new Gate verdicts |
 | `client-runtime/local-c500-service-client.mjs` | retained C500/C550 compatibility task-execution adapter and artifacts; the shared-GPU runner reuses this queue port | Mission iteration decisions |
 | `client-runtime/platform-runtime.mjs` | platform-neutral executable/path and shell-argument resolution for local adapters | workflow policy, queue ownership, hardware decisions |
 | `tools/local-shared-gpu-runner.py` | opt-in shared-host NVIDIA execution adapter and GPU timing | Mission policy, queue ownership, publication decisions |
@@ -77,12 +116,21 @@ not authorize a direct import of its implementation into a domain module.
 
 ## Shared Contracts
 
+- Test queue trust rules: `docs/development/TEST_QUEUE_TRUST_CONTRACT.md`
 - Language-neutral package/admission: `client-runtime/execution-package-contract.mjs`
+- Optional declared architecture: `client-runtime/mission-target-profile.mjs`; frozen static capability catalog identity: `client-runtime/target-capability-registry.mjs` (neither probes a client GPU nor supplies observed evidence)
 - Source ingestion: `client-runtime/execution-package-import.mjs` (directory/archive -> immutable package input)
 - Resource-release barriers: `client-runtime/cancellation-contract.mjs`
 - Versioned development experience: `client-runtime/experience-contract.mjs`
+- Original local CPU development evidence: `client-runtime/cpu-execution-evidence.mjs`;
+  the local execution adapter revalidates retained task/source/oracle/specification,
+  result and released process owner. Only the fixed built-in CPU runner provides
+  this port; custom, mock, simulation and historical missing-proof tasks do not.
+  The existing round service records `observed/cpu-development`, never live GPU
+  or publishable evidence. Single-batch stability and causal effect stay unknown.
 - Complete round wall clock: `client-runtime/round-budget-contract.mjs`
 - Runtime and audit events: `client-runtime/runtime-events.mjs`
+- Generation origin, experiment identity and observed stage timing: `client-runtime/generation-origin.mjs`
 - Gate rules and evidence projection: `client-runtime/accept-gate.mjs`, `client-runtime/operator-test-evidence.mjs`
 - Evidence state shapes and Mission objectives: `client-runtime/evidence-state.mjs`, `client-runtime/mission-objective.mjs`
 - Stable legacy identifier formatting: `client-runtime/state-identifiers.mjs`
@@ -139,3 +187,18 @@ Every module directory has a `README.md`. A new directory must include one based
 The Chinese module ownership and onboarding index is maintained in
 [`MODULE_OWNERSHIP.md`](MODULE_OWNERSHIP.md). Update it whenever responsibility moves between
 modules or a new first-class module is introduced.
+
+Started Missions are advanced by one product lifecycle independently of the
+visible Mission. Agent observations commit first; effectful turns use the
+composition-owned Mission scope and existing owner-aware journal recovery.
+A single shared test resource guard observes queue/preparation ownership and
+prevents foreign device probes during execution. Agent Runtime identifies the
+provider layer; Agent Runs retain per-Mission workspace isolation. This adds no
+per-Mission product backend or test queue.
+
+
+部署位置与后端归属：`local` 相对于产品后端 Runtime 所在主机。产品部署在
+云端测试机时，直接通过既有本地适配器使用该机 CPU/GPU；这不表示已经实现
+分布式云端测试队列。所有 Mission 仍共用该产品后端的同一个串行测试队列。
+Agent Runtime 负责规划与候选生成，不因部署在云端而成为另一个产品后端，
+也不拥有单独的设备测试队列。普通 CPU 软件检查与真实设备效果验收分别记录。

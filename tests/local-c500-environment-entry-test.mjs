@@ -4,7 +4,7 @@ import { readFile } from 'node:fs/promises';
 const script = await readFile(new URL('../scripts/c500-test.sh', import.meta.url), 'utf8');
 
 assert.match(script, /OPERATOR_RUNTIME_MODE=.*claude-code/);
-assert.match(script, /OPERATOR_TEST_BACKEND=.*local-c500/);
+assert.match(script, /OPERATOR_TEST_BACKEND=.*local-metax-c500/);
 assert.match(script, /TESTER_HOME=.*PROJECT_ROOT.*local-c500-production/);
 assert.match(script, /install-bundled-node\.sh/);
 assert.match(script, /with-bundled-node\.sh/);

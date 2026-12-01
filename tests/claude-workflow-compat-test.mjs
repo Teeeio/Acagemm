@@ -5,6 +5,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
 import { createAgentRuntime } from '../client-runtime/agent-runtime.mjs';
+import { fileURLToPath } from 'node:url';
+import { prepareAgentCandidateMcp, readAgentCandidateSubmission } from '../client-runtime/agent-candidate-mcp.mjs';
 
 const execFileAsync = promisify(execFile);
 const root = await mkdtemp(path.join(os.tmpdir(), 'operator-claude-workflow-'));
@@ -36,6 +38,52 @@ const initializeRepository = async (directory) => {
   ]) await execFileAsync('git', args, { cwd: directory, windowsHide: true });
 };
 
+const iterationPlan = (files = 'run.py') => ({
+  schemaVersion: 'operator-studio.iteration-plan/v1',
+  hypothesis: 'Reuse loaded values to reduce redundant memory access.',
+  changeScope: (Array.isArray(files) ? files : files.split(',')).map(file => ({ file: file.trim(), change: 'Reuse existing loaded values.' })),
+  evidenceRefs: [], assumptions: ['Memory reuse is an unmeasured hypothesis.'],
+  expectedEffect: { metric: 'latency_p50', direction: 'decrease', reason: 'Reduce repeated reads.' },
+  falsification: 'Reject if the bound benchmark does not improve or correctness fails.', priorAttempts: [],
+});
+
+// Use the actual frozen start context and stdio adapter, not a fabricated receipt.
+// The MCP process exits before the host reads its protected immutable sidecar.
+const submitToolContext = async ({ workspace, context, plan }) => {
+  assert.ok(context, 'a real Claude start must retain its candidateTools context');
+  const prepared = await prepareAgentCandidateMcp({
+    directory: path.join(root, 'candidate-tools', context.runId), workspace, context });
+  const requests = [
+    { jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-03-26', capabilities: {}, clientInfo: { name: 'workflow-fixture', version: '1' } } },
+    { jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'check_candidate', arguments: { iterationPlan: plan } } },
+    { jsonrpc: '2.0', id: 3, method: 'tools/call', params: { name: 'submit_candidate', arguments: { iterationPlan: plan } } },
+  ];
+  const execution = execFileAsync(process.execPath,
+    [fileURLToPath(new URL('../client-runtime/agent-candidate-mcp.mjs', import.meta.url)), '--stdio',
+      prepared.audit.contextPath, prepared.audit.inputDigest], { cwd: workspace, timeout: 30000, maxBuffer: 256 * 1024, windowsHide: true });
+  execution.child.stdin.end(requests.map(request => JSON.stringify(request)).join('\n') + '\n');
+  const { stdout, stderr } = await execution;
+  assert.equal(stderr, ''); assert.equal(execution.child.exitCode, 0);
+  const responses = stdout.trim().split('\n').map(line => JSON.parse(line));
+  assert.deepEqual(responses.map(response => response.id), [1, 2, 3]);
+  for (const response of responses) { assert.equal(response.error, undefined); assert.equal(response.result.isError, undefined); }
+  const checked = JSON.parse(responses[1].result.content[0].text);
+  assert.equal(checked.passed, true, JSON.stringify(checked));
+  const submitted = JSON.parse(responses[2].result.content[0].text);
+  assert.equal(submitted.accepted, true); assert.equal(submitted.idempotent, false);
+  const returned = await readAgentCandidateSubmission(prepared.audit);
+  assert.equal(returned.candidateSubmissionError, undefined);
+  const receipt = returned.candidateSubmission;
+  assert.deepEqual(submitted.receipt.binding, receipt.binding);
+  assert.equal(submitted.receipt.receiptDigest, receipt.receiptDigest);
+  assert.equal(submitted.receipt.patchDigest, receipt.patchDigest);
+  assert.equal(submitted.receipt.sourceSetDigest, receipt.sourceObservation.sourceSetDigest);
+  assert.equal(receipt.binding.runId, context.runId);
+  assert.equal(receipt.binding.contextDigest, context.contextDigest);
+  assert.equal(receipt.patchDigest, checked.patchDigest);
+  return returned;
+};
+
 const runs = new Map();
 let ordinal = 0;
 const claudeClient = {
@@ -46,12 +94,18 @@ const claudeClient = {
     const role = args.environment.OPERATOR_AGENT_ROLE;
     const record = { ...args, role, threadId: `session-${ordinal}`, startedAt: new Date().toISOString(), status: 'completed' };
     runs.set(args.runId, record);
-    if (role === 'iteration') await writeFile(path.join(args.workspace, 'run.py'), runPy.replace('baseline', 'candidate'), 'utf8');
+    if (role === 'iteration') {
+      assert.equal(args.candidateTools.runId, args.runId);
+      assert.equal(args.candidateTools.missionId, args.missionId);
+      await writeFile(path.join(args.workspace, 'run.py'), runPy.replace('baseline', 'candidate'), 'utf8');
+      Object.assign(record, await submitToolContext({ workspace: args.workspace, context: args.candidateTools, plan: iterationPlan() }));
+    }
     return record;
   },
   readRun: async (runId) => {
     const run = runs.get(runId);
-    return { runId, status: 'completed', completedAt: new Date().toISOString(), threadId: run.threadId, workspace: run.workspace, error: null };
+    return { runId, status: 'completed', completedAt: new Date().toISOString(), threadId: run.threadId, workspace: run.workspace, error: null,
+      ...(run.candidateSubmission ? { candidateSubmission: run.candidateSubmission } : {}) };
   },
   readEvents: async (runId) => {
     const run = runs.get(runId);
@@ -71,7 +125,7 @@ const claudeClient = {
       result = {
         schemaVersion: 'operator-studio.agent-result/v1',
         summary: 'candidate ready',
-        candidates: [{ id: 'candidate-claude', title: 'Claude candidate', files: ['run.py'], sourceReferences: [{ repository: canonicalRepository, commit: source.commit, path: source.path }] }],
+        candidates: [{ id: 'candidate-claude', iterationPlan: iterationPlan(), title: 'Claude candidate', files: ['run.py'], sourceReferences: [{ repository: canonicalRepository, commit: source.commit, path: source.path }] }],
         recommendedCandidate: 'candidate-claude',
         nextAction: { type: 'candidate.plan', title: 'Test candidate', reason: 'workspace diff ready', expectedOutput: 'C500 evidence', risk: 'medium' },
       };
@@ -117,7 +171,8 @@ try {
     sourceRoot,
     hardware: ['C500'],
     metric: 'latency p50',
-    sourcePolicy: { mode: 'agent-research-only', strictZeroSource: true },
+    // 自动联网研究默认关闭；本用例跑的是研究工作流本身，故显式开启（来源门禁不受影响）。
+    sourcePolicy: { mode: 'agent-research-only', strictZeroSource: true, webResearchEnabled: true },
   };
   const state = {
     activeMissionId: mission.id,
@@ -143,6 +198,18 @@ try {
   await runtime.projectState(state);
   assert.equal(state.researchAgent.status, 'completed');
   assert.equal(state.researchNotes[0].baselineSources[0].repository, canonicalRepository);
+  // §8.2：研究员只能写自己的调研目录，同级目录（候选工作区、Source Registry、基线）都是主线正在写
+  // 的东西。这条保护必须真的下发到适配器，而不是只写在提示词里。
+  const researchRun = [...runs.values()].find((run) => run.role === 'research-synthesize');
+  assert.ok(researchRun.protectedDirectories.includes(path.resolve(workspace)),
+    'the Mission workspace under the same root must be protected from the research run');
+  assert.ok(researchRun.protectedDirectories.includes(path.resolve(sourceRoot)),
+    'the Source Registry must be protected from writes by the research run');
+  assert.ok(!researchRun.protectedDirectories.includes(path.resolve(researchDir)),
+    'the research directory itself is the one root the researcher may write to');
+  assert.deepEqual(researchRun.additionalDirectories, [], 'the research run gets no writable root besides its own workspace');
+  assert.match(researchRun.goal, /Protected \(you may neither write to nor modify\): /,
+    'the prompt must state the same boundary the adapter enforces');
 
   await runtime.startBaselineMaterialization({ state, mission, source, matrix: state.testMatrix, workspace: materializationDir });
   await runtime.projectState(state);
@@ -163,6 +230,10 @@ try {
   assert.equal(state.candidateEvaluations[0].source, 'claude-agent');
   assert.match(state.candidateEvaluations[0].patchDigest, /^sha256:[a-f0-9]{64}$/);
   assert.equal(state.agent.candidateValidation.code, 'CLAUDE_CANDIDATE_DIFF_VERIFIED');
+  assert.equal(state.agent.operatorTools.contextDigest, iterationRun.candidateTools.contextDigest);
+  assert.equal(state.agent.candidateSubmission.receiptDigest, iterationRun.candidateSubmission.receiptDigest);
+  assert.equal(state.candidateEvaluations[0].patchDigest, iterationRun.candidateSubmission.patchDigest);
+  assert.equal(state.candidateEvaluations[0].sourceObservation.sourceSetDigest, iterationRun.candidateSubmission.sourceObservation.sourceSetDigest);
   assert.deepEqual([...runs.values()].map((run) => run.role), ['research-synthesize', 'materializer', 'iteration']);
   await runtime.projectState(state);
   assert.equal(state.runtimeEvents.filter((event) => event.type === 'claude.run_completed' && event.payload?.runId === state.agent.runId).length, 1);
@@ -198,7 +269,9 @@ try {
   assert.equal(failedState.stage, 'diagnosis');
   assert.equal(failedState.candidateEvaluations.length, 0);
   assert.match(failedState.agent.phase, /等待同轮重试/);
-  assert.equal(failedState.runtimeEvents.find((event) => event.type === 'candidate.not_proposed')?.payload?.recoverable, true);
+  assert.equal(failedState.agent.primaryFailure.code, 'CLAUDE_EXEC_FAILED');
+  assert.equal(failedState.runtimeEvents.find((event) => event.type === 'agent.generation_interrupted')?.payload?.recoverable, true);
+  assert.equal(failedState.runtimeEvents.some((event) => event.type === 'candidate.not_proposed'), false, 'upstream execution failure must retain its cause instead of pretending a normally finished no-candidate round');
 
   const salvagedWorkspace = path.join(root, 'salvaged-workspace');
   await initializeRepository(salvagedWorkspace);

@@ -170,3 +170,9 @@ no-op when the input fingerprint is unchanged and every draft already has an
 asset; legacy records with no decision fingerprint as `unknown` and remain
 non-publishable until re-evaluated at a domain boundary. Records are not frozen;
 Agent messages have no cap here.
+
+## Measurement retention for fixed business acceptance
+
+currentBest.measurements retains each observed environment and any explicitly provided settled/settlements metadata alongside profile, value and unit. Missing stability metadata remains missing; adoption must not fabricate it. Subsequent protected-profile comparisons therefore use the same measured environment and stability facts as the accepted receipt.
+
+When the frozen testSpec contains acceptancePolicy, the displayed primary value comes from its frozen primaryProfile and an actual matching Mission hardware runner. Array order cannot choose a different protected profile. Legacy tasks retain their previous first-result selection. Gate/business policy remains in the acceptance modules; this module only preserves the evaluated facts during actual retention/adoption.

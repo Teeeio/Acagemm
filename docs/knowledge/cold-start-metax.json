@@ -1,0 +1,763 @@
+{
+  "schemaVersion": "operator-studio.knowledge-import/v1",
+  "sourceKey": "official-cold-start-metax",
+  "entries": [
+    {
+      "key": "mcoplib-rmsnorm-vector-alignment",
+      "title": "mcoplib RMSNorm：先判定访存差异，再验证单因素方法",
+      "content": "资料可查，项目方法未验证。固定官方源码 kernel/rms_norm_vllm.cuh 的 vectorized::compute_rms（L252–310）明确要求 hidden_size 为4的倍数，用 vec4、hidden_size>>2、float平方和与rsqrtf实现归约。2026-10-23只读复核该固定文件18959字节，SHA256与既有来源记录一致。它支持检查向量访问及覆盖条件，不直接支持“删掉Triton mask就更快”。以下试验设计是整理者的可证伪推论，非官方实测结论：先核对当前源码、固定输入与已有编译产物，区分源码条件分支、生成访存指令及设备时间；当前瓶颈、实际访存宽度和收益未知。源码含mask不证明机器码存在额外开销；完整覆盖不证明当前编译器尚未消去该条件。访存宽度与完整块去mask是两个不同因素，不能互相代称。优先利用原始代码和诊断证据判定是否真有可改差异；证据不足可合理拒用，或明确只做有界探索。上游benchmark参考为x*rsqrt(mean(x*x)+eps)*weight，但公共CosSim不能替代本项目oracle；另一unit_test/test_rms_norm.py有rsqrt后除法的可疑参考，仍禁止直接采用。原适用条件、全部cases/profiles、精度、门槛和预算保持不变。 本项目2026-10-23零模型方法复核：固定原始种子与EVEN去掩码源码、独立oracle、C500 sGPU25%（MACA3.7.1.5、driver3.8.30、torch2.8.0+metax3.7.1.3、Triton3.0.0）、float32及完整24 cases/3 profiles；primary512x2048、small16x64、boundary127x1025，分别做seed→frozen及frozen→seed两个有限窗口。正序候选p50在primary/small/boundary为40.448/33.280/36.096→56.832/49.408/52.992微秒；反序按同一seed/frozen列比较为59.904/31.744/55.552→59.648/31.744/35.584微秒。两次各自满足原门槛，但“去掩码稳定退化”未复现，也不能选反序宣称稳定收益。同一源码的保留批次会在高低时延间变化；本次正式Event包围整个run调用而非独占kernel时间，跨批/跨时段可比性未解决。boundary的EVEN=False源码分支与种子等价，匹配的保留TTIR/TTGIR在仅去除来源位置注释后相同；未经处理的27644字节mcfatbin逐字节相同；这些后读取缓存没有本轮逐launch加载见证，不能当作实际加载证明。primary/small保留产物确实不同。已有primary trace不含可信时间单位，boundary没有trace；宿主/JIT、驱动和sGPU调度的具体贡献仍未知。本观察不是外部知识开关因果对照，不证明官方vec4方案无效，也不证明知识库收益。 后续同条件同进程交错诊断（MIS_MVKX8E4H，零模型）：原种子与同一EVEN候选各通过24个独立oracle cases，3 profiles各按ABBA-BAAB交错200个cycle、每源800次。当前实际load_binary参数的二进制摘要及返回function句柄逐launch绑定；boundary两源实际加载同一27644字节二进制（a80867e582071d3d0bc6266627d88cd338d64a99e2aa4d536f555ea9c72ea3a3），primary/small不同。带加载见证钩子的整次run Event p50两源分别同为67.328/59.648/63.488微秒；独立Kineto插桩每源每profile仅8次，显式ns设备活动p50两源同为8192/3584/6912ns。宿主整个run的p50原种子→候选为38499→38692、37503→37587、38121→38338ns，提交区间为6304→6276、6212→6118、6110→6079ns。未复现此前大幅退化，当前条件与分辨率下未观察到收益，保持原种子，不将去mask升级为有效优化或继续追加同一假设。小样本、计时量化和顺序位置效应仍限制判断；不能证明严格等价，也不能反推旧窗口各因素的占比。Event含宿主提交影响且有钩子开销，不与旧无钩子绝对值直接归因比较；Kineto按封闭单流序列关联到加载句柄，不是原生句柄关联，设备活动elapsed也不是独占SM忙碌时间，主机与设备时钟不能相减。本结果只否定当前证据支持去mask收益的主张，不否定上游vec4方案，也不是知识库开关收益验收。",
+      "scope": {
+        "tags": [],
+        "hardware": [],
+        "dtype": [],
+        "shape": {}
+      },
+      "knowledgeMetadata": {
+        "schemaVersion": "operator-studio.knowledge-metadata/v1",
+        "type": "method",
+        "provenance": {
+          "sourceType": "official-document",
+          "sources": [
+            {
+              "reference": "https://github.com/MetaX-MACA/mcoplib/blob/1089e4bafb1096cc1faf41dc683b2d35ca577a15/kernel/rms_norm_vllm.cuh",
+              "version": "git:1089e4bafb1096cc1faf41dc683b2d35ca577a15",
+              "digest": "73d2ec03447b1113b00ea6492355aa72998da60255ca5c29682ce04b9987e71e"
+            },
+            {
+              "reference": "https://github.com/MetaX-MACA/mcoplib/blob/1089e4bafb1096cc1faf41dc683b2d35ca577a15/benchmark/runners/mcoplib_mxbenchmark_rms_norm_runners.py",
+              "version": "git:1089e4bafb1096cc1faf41dc683b2d35ca577a15",
+              "digest": "7c177b2b09d3abfde33ca87ed504ccf2f42fb2f9d55fba9244aecd69fff31468"
+            },
+            {
+              "reference": "https://github.com/MetaX-MACA/mcoplib/blob/1089e4bafb1096cc1faf41dc683b2d35ca577a15/unit_test/test_rms_norm.py",
+              "version": "git:1089e4bafb1096cc1faf41dc683b2d35ca577a15",
+              "digest": "7dbb825b5a4b1f6aa7412e9ded6087b15cc251530d3c576fb812efabd00fe441"
+            },
+            {
+              "reference": "https://github.com/MetaX-MACA/mcoplib/blob/1089e4bafb1096cc1faf41dc683b2d35ca577a15/README.md",
+              "version": "git:1089e4bafb1096cc1faf41dc683b2d35ca577a15",
+              "digest": "a77771358793f8d918785a5f5ce5be330f07470fadf4bfc26fe6c6b7e1585dd1"
+            }
+          ],
+          "processing": [
+            {
+              "method": "machine",
+              "actor": "Codex assistant"
+            },
+            {
+              "method": "machine",
+              "actor": "Codex assistant — source/applicability review; no hardware test"
+            },
+            {
+              "method": "machine",
+              "actor": "Codex assistant — explicit subject delimiters after product probe"
+            },
+            {
+              "method": "machine",
+              "actor": "Codex assistant — restore conditional experiment method in portable view; no model or hardware validation"
+            },
+            {
+              "method": "machine",
+              "actor": "Codex assistant — separate official vector access from mask hypothesis; fixed-source hash recheck; no model or device run",
+              "reference": "https://github.com/MetaX-MACA/mcoplib/blob/1089e4bafb1096cc1faf41dc683b2d35ca577a15/kernel/rms_norm_vllm.cuh",
+              "digest": "73d2ec03447b1113b00ea6492355aa72998da60255ca5c29682ce04b9987e71e"
+            },
+            {
+              "method": "machine",
+              "actor": "Codex assistant — source/compiler review and two zero-model ordered observations; mechanism and stable method benefit remain unknown",
+              "reference": "output/knowledge-cold-start-20261022/cloud-ab/rmsnorm-mask-regression-diagnosis-20261023-1/compiler-comparison.json",
+              "digest": "cf06d2663efbaa4e2253a75a839414d8d669fdfc5f430fc1aff4f58f2fe9f591"
+            },
+            {
+              "method": "machine",
+              "actor": "Codex assistant — zero-model interleaved observation; no demonstrated method or knowledge benefit",
+              "reference": "output/knowledge-cold-start-20261022/cloud-ab/rmsnorm-interleaved-20261023-1/measurement-analysis.json",
+              "digest": "a34029f75723e3d72028885c39d8ed86dac152a64e18d2e705258c099bff81b6"
+            },
+            {
+              "method": "machine",
+              "actor": "Codex assistant — expose existing vector preconditions and RMS formula boundaries in portable view; no new execution"
+            }
+          ]
+        },
+        "review": {
+          "status": "reviewed",
+          "reviewer": "Codex assistant — exact original mathematical/dataflow excerpts only; no execution",
+          "reviewedAt": "2026-10-23T23:35:11.065Z"
+        },
+        "applicability": {
+          "structures": [
+            "last-axis-rms-normalization"
+          ],
+          "dtypes": [],
+          "layouts": [],
+          "hardware": [],
+          "architectures": [],
+          "capabilities": [],
+          "software": [],
+          "shape": [],
+          "hardwareIndependent": {
+            "parts": [
+              "RMSNorm：保持x*rsqrt(mean(x*x)+eps)*weight、累积精度及最终cast，不迁入LayerNorm的减均值或额外bias。上游vec4方案要求N能被4整除，还须证明行地址对齐和安全覆盖；这些只是必要条件，不证明当前编译器生成了该访存宽度。N非4倍数时不能直接套整行vec4，保留原安全尾部。先查当前加载/存储与已有编译证据；mask源码不证明机器码有额外开销，删mask也不等于向量化。已有等价路径或找不到可改差异时可合理拒用。",
+              "RMSNorm单因素试验：先写明当前证据、仅改变访存宽度或仅改变完整块mask的假设，二者不混改；固定线程数、block/grid、数学与测量条件，证明完整覆盖和对齐，尾部沿用安全路径。期望看到相应编译指令/谓词差异及可信时延变化，源码变化不能证明该机制。若编译产物相同则不支持机制；越界、公式/精度改变或原case/profile不通过则拒绝候选；无收益可否定当前条件下的收益假设，测量不稳定则保持未知。不以引用ID或相对PyTorch加速作为方法收益。",
+              "方法归因前先检验同源可重复性：完整调用计时含分配与提交，不能直接解释为kernel耗时。相同源码跨批次发生明显模式变化、或反转执行顺序后方法结论改变时，保留所有原样本和原门槛，标记跨期可比性未知；不选择最快窗口，不因单次差值推广或否定方法。源码等价、保留编译产物等价及本次实际加载是不同证据；已有缓存没有本轮加载绑定时，不补造运行见证。",
+              "诊断时将同进程交错的整次调用、宿主提交和独立设备活动分开解释，绑定实际加载二进制与源码。插桩样本不混入正式评分；时钟不同域不能相减，设备活动elapsed不是独占忙碌时间。有限样本未观察到收益时保留原实现，不因资料引用而采纳；不把该条件下的未见收益推广为通用无效。",
+              "原文冲突核查：同一固定提交的RMS runner用x*rsqrt(mean_square+eps)*w，而unit_test先rsqrt再做after_res/rms*weight。两段原文仅用于对照来源矛盾；后者不是推荐公式，前者也不自动成为当前任务oracle。以冻结任务数学式和独立依据判定，未知时不修改候选或验收标准。"
+            ],
+            "basis": [
+              0,
+              1,
+              2
+            ]
+          }
+        },
+        "procedure": {
+          "action": "先保存当前源码及已有编译/诊断身份，核对末轴RMSNorm、eps位置、累积和最终cast、行起点与元素覆盖。将当前访问路径与来源vec4方法对照；若已有等价宽度或没有编译证据，明确记录已实现或未知，不能预填带宽/掩码瓶颈。若选择访存宽度为因素，只改该因素；若选择完整块去mask，另写“已证明完整覆盖的分支减少实际谓词/访存开销”假设，不称其为已实现vec4。对后一试验保持原num_warps、block/grid、归约、布局及其余源码不变，证明全部访问均在边界内，尾部保留原安全路径。对向量方案另证行地址对齐和hidden_size能被4整除；不复制上游线程数或dtype。",
+          "expectedObservation": "原独立oracle下全部固定case通过；记录源码实际改动和可用编译产物的对应关系。向量假设需看到适用路径的实际访问宽度变化，去mask假设需看到原谓词或相应生成指令发生预计变化。源码能证明覆盖前提但不能单独证明机器指令或分支实际执行；只有静态产物时运行路径仍未知。原计时入口可能测得更快、相同、变慢或不稳定。资料、源码使用、机制与性能收益分别结论，不预设结果。",
+          "failureCondition": "不能证明对齐/覆盖或安全尾部、数学/精度被改变、越界、编译失败、任一原case或受保护profile失败，则拒绝候选。生成代码相同或没有预计指令差异时，不支持所述机制；只有源码分支差异不能补证。可信测量无收益或退化时，否定该条件下的收益假设；测量不稳定、来源身份缺失或诊断不足时结论未知。未适用、重复已有优化和证据不足均可合理不采用，不为引用次数改源码。",
+          "validationMethod": "先复用原源码和已有编译/诊断原件做只读判定；不重跑输入未变的确定性检查。需执行时沿用本项目独立oracle、完整固定矩阵、原公共串行队列、采样/稳定性/接受门槛和已冻结预算。比较同一初始源码与单因素候选的对应profile，保留原始样本、失败、source/spec/environment/acceptance身份及释放证据；不挑最低窗口或删失败。不将上游代码、CosSim、源码引用或相对PyTorch加速当作方法收益。还需独立的知识开关对照，才可讨论Agent因资料获得的增量价值。 同源跨批/跨时段变化明显或反序改变结论时，先停止方法收益归因，定位已计时调用与运行状态；条件未解决前不追加Agent搜索来追逐噪声，不挑选某次更有利的结果。保留编译缓存须有签名/来源链，逐launch加载事实缺失仍记未知。 当前C500 float32原始种子/EVEN冻结候选已完成一次同进程交错诊断，未见收益；默认保留原种子。不重复同一假设追逐噪声；只有不同且有证据支持的瓶颈或适用条件，才另立可证伪单因素假设。"
+        },
+        "relations": [],
+        "sourceEvidence": [
+          {
+            "sourceIndex": 0,
+            "locator": "kernel/rms_norm_vllm.cuh#L254-L255",
+            "text": "// Compute 1.0/rms(input)\n// hidden_size must be a multiple of 4",
+            "hardwareIndependent": true
+          },
+          {
+            "sourceIndex": 0,
+            "locator": "kernel/rms_norm_vllm.cuh#L271-L297",
+            "text": "  // sum of squares\n  float ss = 0.0f;\n\n  int32_t const num_vec_elems = hidden_size >> 2;\n\n#pragma unroll 4\n  for (auto i = threadIdx.x; i < num_vec_elems; i += blockDim.x) {\n    vec4_t<scalar_t> in = vec_input[i];\n\n    vec4_t<float> x;\n    x.x = static_cast<float>(in.x);\n    x.y = static_cast<float>(in.y);\n    x.z = static_cast<float>(in.z);\n    x.w = static_cast<float>(in.w);\n    if constexpr (has_residual) {\n      vec4_t<scalar_t> r = vec_residual[i];\n      x.x += static_cast<float>(r.x);\n      x.y += static_cast<float>(r.y);\n      x.z += static_cast<float>(r.z);\n      x.w += static_cast<float>(r.w);\n    }\n\n    ss += x.x * x.x;\n    ss += x.y * x.y;\n    ss += x.z * x.z;\n    ss += x.w * x.w;\n  }",
+            "hardwareIndependent": true
+          },
+          {
+            "sourceIndex": 1,
+            "locator": "benchmark/runners/mcoplib_mxbenchmark_rms_norm_runners.py#L68-L75",
+            "text": "\n        x=input_tensor.float()\n        w=weight.float()\n\n        mean_square=torch.mean(x*x,dim=-1,keepdim=True)\n        ref=x*torch.rsqrt(mean_square+self.var_epsilon)*w\n\n        return self.check_diff(output,ref.to(self.dtype))",
+            "hardwareIndependent": true
+          },
+          {
+            "sourceIndex": 2,
+            "locator": "unit_test/test_rms_norm.py#L31-L38",
+            "text": "    # 计算均方根\n    mean_square = torch.mean(after_res * after_res, dim=-1, keepdim=True)\n    rms = torch.rsqrt(mean_square + eps)\n    \n    # 应用归一化和权重\n    normalized = after_res / rms * weight\n    \n    return normalized.to(hidden_states.dtype), after_res",
+            "hardwareIndependent": true
+          }
+        ]
+      },
+      "evidenceRefs": [
+        "https://github.com/MetaX-MACA/mcoplib/blob/1089e4bafb1096cc1faf41dc683b2d35ca577a15/kernel/rms_norm_vllm.cuh",
+        "https://github.com/MetaX-MACA/mcoplib/blob/1089e4bafb1096cc1faf41dc683b2d35ca577a15/benchmark/runners/mcoplib_mxbenchmark_rms_norm_runners.py",
+        "https://github.com/MetaX-MACA/mcoplib/blob/1089e4bafb1096cc1faf41dc683b2d35ca577a15/unit_test/test_rms_norm.py",
+        "https://github.com/MetaX-MACA/mcoplib/blob/1089e4bafb1096cc1faf41dc683b2d35ca577a15/README.md",
+        "output/knowledge-cold-start-20261022/cloud-ab/rmsnorm-mask-regression-diagnosis-20261023-1/compiler-comparison.json",
+        "output/knowledge-cold-start-20261022/cloud-ab/rmsnorm-mask-reverse-20261023-1/measurement-readback.json",
+        "output/knowledge-cold-start-20261022/cloud-ab/rmsnorm-interleaved-20261023-1/independent-readback.json",
+        "output/knowledge-cold-start-20261022/cloud-ab/rmsnorm-interleaved-20261023-1/measurement-analysis.json",
+        "output/knowledge-cold-start-20261022/cloud-ab/rmsnorm-interleaved-20261023-1/compiled-load-audit.json"
+      ]
+    },
+    {
+      "key": "mcoplib-rope-split-half-qk-fusion",
+      "title": "mcoplib RoPE：先证明split-half配对、位置索引和Q/K之外输出语义",
+      "content": "资料可查，项目未复现。固定fused_rope内核把Q/K的前半与后半维度配对，按可选indexes选择cos/sin，并以较宽访问搬运；它不是相邻偶奇interleaved配对。上游runner的参考也用chunk(2)构造rotate_half，并把其余QKV分量拼回，最后走公共CosSim检查；没有该提交的C500实测证明。可检验的局部假设是在完全匹配split-half数学结构、索引、dtype、布局及别名契约时，合并Q/K处理或共享cos/sin读取能否改善原计时。不能仅因同名RoPE就改当前interleaved任务，也不能漏验未旋转部分、索引边界和向量尾部。",
+      "scope": {
+        "tags": [],
+        "hardware": [],
+        "dtype": [],
+        "shape": {}
+      },
+      "knowledgeMetadata": {
+        "schemaVersion": "operator-studio.knowledge-metadata/v1",
+        "type": "method",
+        "provenance": {
+          "sourceType": "official-document",
+          "sources": [
+            {
+              "reference": "https://github.com/MetaX-MACA/mcoplib/blob/1089e4bafb1096cc1faf41dc683b2d35ca577a15/kernel/fused_rope_kernel.h",
+              "version": "git:1089e4bafb1096cc1faf41dc683b2d35ca577a15",
+              "digest": "f0ca6282dccab4b097d5cd5c67d304ed38940dd7931830aa2dcfe960df7b32ce"
+            },
+            {
+              "reference": "https://github.com/MetaX-MACA/mcoplib/blob/1089e4bafb1096cc1faf41dc683b2d35ca577a15/benchmark/runners/mcoplib_mxbenchmark_fused_rope_fwd_runners.py",
+              "version": "git:1089e4bafb1096cc1faf41dc683b2d35ca577a15",
+              "digest": "77f2189ab8cbb3f09ee2e19e9b1074b5da91e7177871e8e7933e9289117030d1"
+            },
+            {
+              "reference": "https://github.com/MetaX-MACA/mcoplib/blob/1089e4bafb1096cc1faf41dc683b2d35ca577a15/README.md",
+              "version": "git:1089e4bafb1096cc1faf41dc683b2d35ca577a15",
+              "digest": "a77771358793f8d918785a5f5ce5be330f07470fadf4bfc26fe6c6b7e1585dd1"
+            }
+          ],
+          "processing": [
+            {
+              "method": "machine",
+              "actor": "Codex assistant"
+            },
+            {
+              "method": "machine",
+              "actor": "Codex assistant — source/applicability review; no hardware test"
+            },
+            {
+              "method": "machine",
+              "actor": "Codex assistant — explicit subject delimiters after product probe"
+            }
+          ]
+        },
+        "review": {
+          "status": "reviewed",
+          "reviewer": "Codex assistant — source and applicability review only",
+          "reviewedAt": "2026-10-22T09:25:54.624Z"
+        },
+        "applicability": {
+          "structures": [
+            "split-half-rotary-position-embedding"
+          ],
+          "dtypes": [],
+          "layouts": [],
+          "hardware": [],
+          "architectures": [],
+          "capabilities": [],
+          "software": [],
+          "shape": [],
+          "hardwareIndependent": {
+            "parts": [
+              "RoPE：RoPE迁移先区分相邻偶奇配对与前后半配对，并核对位置索引、cos/sin广播、Q/K以外分量、原地/非原地和dtype语义。结构不一致时拒绝整段复制；同名算子不构成等价证明。"
+            ],
+            "basis": [
+              0
+            ]
+          }
+        },
+        "procedure": {
+          "action": "逐项将冻结RoPE数学式、配对方式、张量轴、cos/sin与indexes映射到该split-half参考。只在结构确实相同且原任务允许时，比较Q/K合并处理或cos/sin复用；确认所有输出分量和别名契约，对较宽读取证明对齐与完整尾部覆盖。",
+          "expectedObservation": "每个Q/K位置与独立oracle一致，未旋转分量和输入/输出别名行为保持原契约；源码能对应实际合并或复用。性能可快可慢，减少表面调用数不能单独证明减少核函数或访存。",
+          "failureCondition": "任务是interleaved而来源是split-half、位置索引/广播/分量保存不明、奇数或尾部处理缺证明、未知dtype lowering或任一固定case/profile失败时不采用。上游随机CosSim通过不能证明本任务全部语义。",
+          "validationMethod": "用既有独立oracle验证原完整case和profile，显式核对已有case中的索引边界及未旋转输出；缺用例保留未知。实际执行须另有授权，保持所有精度、计时边界、预算及身份绑定，不能改原oracle迎合参考。"
+        },
+        "relations": [],
+        "sourceEvidence": [
+          {
+            "sourceIndex": 0,
+            "locator": "kernel/fused_rope_kernel.h#L60-L64",
+            "text": "    *(float4*)(&q_value[0]) = *(float4*)(&qkv[q_index]);\n    *(float4*)(&q_value[1]) = *(float4*)(&qkv[q_index + head_dim_half]);\n\n    *(float4*)(&k_value[0]) = *(float4*)(&qkv[k_index]);\n    *(float4*)(&k_value[1]) = *(float4*)(&qkv[k_index + head_dim_half]);",
+            "hardwareIndependent": false
+          },
+          {
+            "sourceIndex": 0,
+            "locator": "kernel/fused_rope_kernel.h#L77-L81",
+            "text": "        float_q_result[0][i] = float_q_value[0][i] * float_cos_value[i] - float_q_value[1][i] * float_sin_value[i];\n        float_q_result[1][i] = float_q_value[0][i] * float_sin_value[i] + float_q_value[1][i] * float_cos_value[i];\n\n        float_k_result[0][i] = float_k_value[0][i] * float_cos_value[i] - float_k_value[1][i] * float_sin_value[i];\n        float_k_result[1][i] = float_k_value[0][i] * float_sin_value[i] + float_k_value[1][i] * float_cos_value[i];",
+            "hardwareIndependent": true
+          }
+        ]
+      },
+      "evidenceRefs": [
+        "https://github.com/MetaX-MACA/mcoplib/blob/1089e4bafb1096cc1faf41dc683b2d35ca577a15/kernel/fused_rope_kernel.h",
+        "https://github.com/MetaX-MACA/mcoplib/blob/1089e4bafb1096cc1faf41dc683b2d35ca577a15/benchmark/runners/mcoplib_mxbenchmark_fused_rope_fwd_runners.py",
+        "https://github.com/MetaX-MACA/mcoplib/blob/1089e4bafb1096cc1faf41dc683b2d35ca577a15/README.md"
+      ]
+    },
+    {
+      "key": "mcoplib-fusion-quantization-observable-contract",
+      "title": "mcoplib融合与量化：残差写回及scale必须独立验证，不能只测量化自洽",
+      "content": "资料可查，项目未复现。固定源码提供残差加法与RMSNorm融合、每token INT8量化及SiLU乘法量化参照。可检验假设是保持全部中间数学量与可观察副作用时，融合减少重复读取或中间分配能否改善原计时。上游fused_add_rms_norm runner主要比较inp，未单独证明residual写回；INT8 runner用候选返回scales构造参考，只能检查部分量化自洽，不能独立证明scale正确。SiLU量化runner有float8类型和5e-3余弦距离分支，这不证明C500 FP8能力，也不能替代项目门槛。须独立验证残差、归一化、scale、舍入/饱和和所有输出；不因融合允许改变dtype或误差。 2026-10-23原文补齐：动态INT8 runner的scales由算子写入，随后参考用同一scales做除法、round和clamp；SiLU量化runner使用外部self.scale_val并做乘法。以上是固定源码数据流；“独立验证scale及完整可观察输出”是整理者推论，不能把外部scale误称为候选产出，不能将任一上游公式、dtype或容差迁入当前任务。",
+      "scope": {
+        "tags": [],
+        "hardware": [],
+        "dtype": [],
+        "shape": {}
+      },
+      "knowledgeMetadata": {
+        "schemaVersion": "operator-studio.knowledge-metadata/v1",
+        "type": "method",
+        "provenance": {
+          "sourceType": "official-document",
+          "sources": [
+            {
+              "reference": "https://github.com/MetaX-MACA/mcoplib/blob/1089e4bafb1096cc1faf41dc683b2d35ca577a15/benchmark/runners/mcoplib_mxbenchmark_fused_add_rms_norm_runners.py",
+              "version": "git:1089e4bafb1096cc1faf41dc683b2d35ca577a15",
+              "digest": "b788587f0924797dc14f83a9c6fcc8addb47db8fe865c7b68f3bd6390ac04774"
+            },
+            {
+              "reference": "https://github.com/MetaX-MACA/mcoplib/blob/1089e4bafb1096cc1faf41dc683b2d35ca577a15/benchmark/runners/mcoplib_mxbenchmark_dynamic_scaled_int8_quant_runners.py",
+              "version": "git:1089e4bafb1096cc1faf41dc683b2d35ca577a15",
+              "digest": "c6461a3b64db15080781c40e4237d4a9448deb2174a743242d3312964085fa2b"
+            },
+            {
+              "reference": "https://github.com/MetaX-MACA/mcoplib/blob/1089e4bafb1096cc1faf41dc683b2d35ca577a15/benchmark/runners/mcoplib_mxbenchmark_silu_and_mul_quant_runners.py",
+              "version": "git:1089e4bafb1096cc1faf41dc683b2d35ca577a15",
+              "digest": "1d2740bc86d8aa03ccec55258a744718b1853fb5f8fb08f0dadfd23726621542"
+            },
+            {
+              "reference": "https://github.com/MetaX-MACA/mcoplib/blob/1089e4bafb1096cc1faf41dc683b2d35ca577a15/kernel/rms_norm_vllm.cuh",
+              "version": "git:1089e4bafb1096cc1faf41dc683b2d35ca577a15",
+              "digest": "73d2ec03447b1113b00ea6492355aa72998da60255ca5c29682ce04b9987e71e"
+            },
+            {
+              "reference": "https://github.com/MetaX-MACA/mcoplib/blob/1089e4bafb1096cc1faf41dc683b2d35ca577a15/README.md",
+              "version": "git:1089e4bafb1096cc1faf41dc683b2d35ca577a15",
+              "digest": "a77771358793f8d918785a5f5ce5be330f07470fadf4bfc26fe6c6b7e1585dd1"
+            }
+          ],
+          "processing": [
+            {
+              "method": "machine",
+              "actor": "Codex assistant"
+            },
+            {
+              "method": "machine",
+              "actor": "Codex assistant — source/applicability review; no hardware test"
+            },
+            {
+              "method": "machine",
+              "actor": "Codex assistant — explicit subject delimiters after product probe"
+            },
+            {
+              "method": "machine",
+              "actor": "Codex assistant — pinned quantization original/dataflow coverage review only; no execution"
+            }
+          ]
+        },
+        "review": {
+          "status": "reviewed",
+          "reviewer": "Codex assistant — exact original mathematical/dataflow excerpts only; no execution",
+          "reviewedAt": "2026-10-23T23:35:11.065Z"
+        },
+        "applicability": {
+          "structures": [
+            "residual-rms-normalization",
+            "per-token-affine-quantization",
+            "gated-activation-quantization"
+          ],
+          "dtypes": [],
+          "layouts": [],
+          "hardware": [],
+          "architectures": [],
+          "capabilities": [],
+          "software": [],
+          "shape": [],
+          "hardwareIndependent": {
+            "parts": [
+              "融合检查：可见fused_add_rms_norm原文另算参考并仅调用check_diff(inp,out_ref)，这一段未展示residual写回的独立比较；不能由此断言整个仓库不验residual。逐项核对当前任务要求的可观察输出、别名和中间舍入，是整理者的检查建议。",
+              "量化原文对照：dynamic_scaled_int8_quant先由被测算子填scales，再用这些scales除输入、round及clamp(-128,127)构造参考；silu_and_mul_quant则传入外部self.scale_val，并在参考中乘该值。两者的数据流不同，变量同名不证明scale来源或乘除约定相同。",
+              "整理者推论：复用被测输出scales的参考不能独立证明scale本身；外部传入scale不能误说成候选生成。先按冻结任务契约确认scale是输入、输出或倒数，并确认舍入、饱和及所有输出如何独立比较。未提供的数学规则保持未知，不移植上游容差、dtype或设备资格，不因资料引用而强制改源码。"
+            ],
+            "basis": [
+              0,
+              1,
+              2
+            ]
+          }
+        },
+        "procedure": {
+          "action": "从冻结规格列出融合前后的输入、残差写回、归一化输出、scale形状/值、舍入和饱和规则及别名。参考上游数据流寻找重复读取/中间分配；只有允许融合时才提出单一有明确输出对应的候选。不引入未获资格的FP8或改精度。",
+          "expectedObservation": "独立计算的每个可观察量均符合原规格，包含scale和residual而非仅最终量化输出；源码可证明所述中间读写或分配确有变化。正式测量可支持、反对或无法判定该局部融合收益。",
+          "failureCondition": "scale真值依赖候选输出、漏验residual/别名、零scale/极值舍入语义不明、输出误差被宽CosSim掩盖、编译/类型不支持、任何正确性或受保护profile失败，均阻止采用。基础设施失败不算算法无效。",
+          "validationMethod": "后续经授权时用原独立oracle和完整固定矩阵逐项核对所有输出、scale及副作用；保留每种dtype的原atol/rtol及饱和/舍入契约。复用原串行测量与身份绑定，不移植上游宽阈值，不把候选返回值当真值来源。"
+        },
+        "relations": [],
+        "sourceEvidence": [
+          {
+            "sourceIndex": 0,
+            "locator": "benchmark/runners/mcoplib_mxbenchmark_fused_add_rms_norm_runners.py#L42-L50",
+            "text": "        inp_ref = inp.clone().float()\n        res_ref = res.clone().float()\n        w_ref = weight.clone().float()\n        torch.ops._C.fused_add_rms_norm(inp, res, weight, self.epsilon)\n        res_ref = inp_ref + res_ref\n        rms = torch.sqrt(res_ref.pow(2).mean(dim=-1, keepdim=True) + self.epsilon)\n        normed_ref = (res_ref / rms) * w_ref\n        out_ref = normed_ref.to(self.dtype)\n        return self.check_diff(inp, out_ref)",
+            "hardwareIndependent": true
+          },
+          {
+            "sourceIndex": 1,
+            "locator": "benchmark/runners/mcoplib_mxbenchmark_dynamic_scaled_int8_quant_runners.py#L45-L63",
+            "text": "        scale_shape = (self.num_tokens, 1)\n        input_tensor = torch.randn(shape, dtype=self.input_dtype, device=dev)\n        output_tensor = torch.empty(shape, dtype=self.output_dtype, device=dev)\n        scales = torch.empty(scale_shape, dtype=torch.float32, device=dev)\n        azp = None\n        torch.ops._C.dynamic_scaled_int8_quant(\n            output_tensor,\n            input_tensor,\n            scales,\n            azp\n        )\n        safe_scales = scales.clone()\n        safe_scales[safe_scales == 0] = 1.0\n        input_f32 = input_tensor.float()\n        scaled = input_f32 / safe_scales\n        rounded = torch.round(scaled)\n        clamped = torch.clamp(rounded, -128, 127)\n        ref_tensor = clamped.to(self.output_dtype)\n        return self.check_diff(output_tensor.float(), ref_tensor.float())",
+            "hardwareIndependent": true
+          },
+          {
+            "sourceIndex": 2,
+            "locator": "benchmark/runners/mcoplib_mxbenchmark_silu_and_mul_quant_runners.py#L54-L69",
+            "text": "        scale = torch.tensor([self.scale_val], dtype=torch.float32, device=dev)\n        output = torch.empty(\n            self.batch_size, self.seq_len, self.hidden_dim, \n            dtype=self.output_dtype, device=dev\n        )\n        torch.ops._C.silu_and_mul_quant(output, input_tensor, scale)\n        x, y = input_tensor.chunk(2, dim=-1)\n        res_float = F.silu(x.float()) * y.float()\n        res_scaled = res_float * self.scale_val\n        out_ref = res_scaled.to(self.output_dtype).float()\n        out_op = output.float()\n        cos_sim = F.cosine_similarity(out_op.flatten(), out_ref.flatten(), dim=0, eps=1e-6)\n        diff_cos = 1.0 - cos_sim.item()\n        if diff_cos < 5e-3: \n            return True, diff_cos\n        return self.check_diff(out_op, out_ref)",
+            "hardwareIndependent": true
+          }
+        ]
+      },
+      "evidenceRefs": [
+        "https://github.com/MetaX-MACA/mcoplib/blob/1089e4bafb1096cc1faf41dc683b2d35ca577a15/benchmark/runners/mcoplib_mxbenchmark_fused_add_rms_norm_runners.py",
+        "https://github.com/MetaX-MACA/mcoplib/blob/1089e4bafb1096cc1faf41dc683b2d35ca577a15/benchmark/runners/mcoplib_mxbenchmark_dynamic_scaled_int8_quant_runners.py",
+        "https://github.com/MetaX-MACA/mcoplib/blob/1089e4bafb1096cc1faf41dc683b2d35ca577a15/benchmark/runners/mcoplib_mxbenchmark_silu_and_mul_quant_runners.py",
+        "https://github.com/MetaX-MACA/mcoplib/blob/1089e4bafb1096cc1faf41dc683b2d35ca577a15/kernel/rms_norm_vllm.cuh",
+        "https://github.com/MetaX-MACA/mcoplib/blob/1089e4bafb1096cc1faf41dc683b2d35ca577a15/README.md"
+      ]
+    },
+    {
+      "key": "mcoplib-benchmark-verdict-completeness",
+      "title": "mcoplib结果审读：exit0和SKIPPED不能变成正确性或性能通过",
+      "content": "资料可查，项目未复现。固定mcoplib单算子源码在verification失败/异常时调用os._exit(0)；批量testall可将非零退出、verification fatal、缺baseline和缺结果归为SKIPPED，因此exit0、无FAILED或CSV已存在均不证明所有case执行通过。公共check_diff采用CosSim；文档的示例汇总不是执行回执。可执行诊断是把原始验证行、精确设备/shape/dtype、样本、计时边界、缺项和进程终态逐项对账，并区分CPU Time、GPU Time、Noise及历史基准。只可从实际匹配的原始行提取参考，不移植5%阈值或把跳过升级通过。",
+      "scope": {
+        "tags": [],
+        "hardware": [],
+        "dtype": [],
+        "shape": {}
+      },
+      "knowledgeMetadata": {
+        "schemaVersion": "operator-studio.knowledge-metadata/v1",
+        "type": "diagnostic",
+        "provenance": {
+          "sourceType": "official-document",
+          "sources": [
+            {
+              "reference": "https://github.com/MetaX-MACA/mcoplib/blob/1089e4bafb1096cc1faf41dc683b2d35ca577a15/benchmark/mcoplib_mxbenchmark_ops.py",
+              "version": "git:1089e4bafb1096cc1faf41dc683b2d35ca577a15",
+              "digest": "053d17adbc94a3a2d7963a1a5c79ec70e6cb21812f80e12260d074fd035d00a6"
+            },
+            {
+              "reference": "https://github.com/MetaX-MACA/mcoplib/blob/1089e4bafb1096cc1faf41dc683b2d35ca577a15/benchmark/testall.py",
+              "version": "git:1089e4bafb1096cc1faf41dc683b2d35ca577a15",
+              "digest": "683ababd3f0d90412a8c7ee192b3bbf61647a4c6da11467622a802c25c3b1b98"
+            },
+            {
+              "reference": "https://github.com/MetaX-MACA/mcoplib/blob/1089e4bafb1096cc1faf41dc683b2d35ca577a15/benchmark/mcoplib_mxbenchmark_op_wrapper.py",
+              "version": "git:1089e4bafb1096cc1faf41dc683b2d35ca577a15",
+              "digest": "8981a8b794d03242f73f7db014ac881d96745163b6e2df2541a2e62c51136b69"
+            },
+            {
+              "reference": "https://github.com/MetaX-MACA/mcoplib/blob/1089e4bafb1096cc1faf41dc683b2d35ca577a15/benchmark/README.md",
+              "version": "git:1089e4bafb1096cc1faf41dc683b2d35ca577a15",
+              "digest": "9dc74c55b7aa0f0c1c5557b38cc37de4d5de8e1eae26f4f85e56847d2776e993"
+            }
+          ],
+          "processing": [
+            {
+              "method": "machine",
+              "actor": "Codex assistant"
+            },
+            {
+              "method": "machine",
+              "actor": "Codex assistant — source/applicability review; no hardware test"
+            },
+            {
+              "method": "machine",
+              "actor": "Codex assistant — explicit subject delimiters after product probe"
+            }
+          ]
+        },
+        "review": {
+          "status": "reviewed",
+          "reviewer": "Codex assistant — source and applicability review only",
+          "reviewedAt": "2026-10-22T09:25:54.624Z"
+        },
+        "applicability": {
+          "structures": [],
+          "dtypes": [],
+          "layouts": [],
+          "hardware": [],
+          "architectures": [],
+          "capabilities": [],
+          "software": [],
+          "shape": [],
+          "hardwareIndependent": {
+            "parts": [
+              "基准结果：外部程序的退出码、汇总状态和原始逐case证据须分别读取；SKIPPED、缺结果、缺baseline或无精度判定保持未知/失败。性能比较须同source/spec/environment及计时边界；历史CSV或较小单次时间不证明稳定优化。"
+            ],
+            "basis": [
+              0
+            ]
+          }
+        },
+        "procedure": {
+          "action": "只读对账外部原始stdout/stderr、真实退出、逐case精度与benchmark行及CSV身份；分别列出已执行通过、失败、跳过和缺失。核对device、shape、dtype、源码/软件、样本及计时范围；不以exit0、表存在或示例输出代替实际行。",
+          "expectedObservation": "对每条拟引用结果能够指出独立精度证据、确切测量身份和实际样本；缺失/跳过明确可见，汇总与原始行不矛盾。CPU提交、GPU计时及噪声各自保留，不从一个数字推出核内或稳定收益。",
+          "failureCondition": "发现exit0但验证失败、SKIPPED被当pass、空精度字段、历史/当前身份不匹配、仅CosSim而缺原标准、计时含义不清、样本/释放证据缺失时，不给该项通过结论；原始失败不得由汇总掩盖。",
+          "validationMethod": "本条仅指导审读，不调用外部runner或修改项目Gate。需要补测时必须另有原预算内授权，并沿本项目现有完整oracle、固定profiles、阈值与可信后端；普通API或导入材料不能自授实测身份。"
+        },
+        "relations": [],
+        "sourceEvidence": [
+          {
+            "sourceIndex": 0,
+            "locator": "benchmark/mcoplib_mxbenchmark_ops.py#L380-L397",
+            "text": "        is_verified = False\n        \n        # 1. Verification\n        try:\n            passed, diff_val = op_instance.run_verification(dev_id)\n            state.add_summary(\"Acc_Pass\", \"Yes\" if passed else \"No\")\n            state.add_summary(\"Cos_Dist\", f\"{diff_val:.2e}\") \n            print(f\"\\n[VERIFY] {op_instance.name} -> {'PASS' if passed else 'FAIL'} (1-CosSim: {diff_val:.2e})\")\n            is_verified = passed\n        except Exception as e:\n            is_verified = False\n            print(f\"\\n[VERIFY] Error: {e}\")\n            state.add_summary(\"Acc_Pass\", \"Error\")\n\n        if not is_verified:\n            print(f\"\\n[FATAL] {op_instance.name} verification failed. Terminating all processes...\")\n            import os\n            os._exit(0)",
+            "hardwareIndependent": true
+          }
+        ]
+      },
+      "evidenceRefs": [
+        "https://github.com/MetaX-MACA/mcoplib/blob/1089e4bafb1096cc1faf41dc683b2d35ca577a15/benchmark/mcoplib_mxbenchmark_ops.py",
+        "https://github.com/MetaX-MACA/mcoplib/blob/1089e4bafb1096cc1faf41dc683b2d35ca577a15/benchmark/testall.py",
+        "https://github.com/MetaX-MACA/mcoplib/blob/1089e4bafb1096cc1faf41dc683b2d35ca577a15/benchmark/mcoplib_mxbenchmark_op_wrapper.py",
+        "https://github.com/MetaX-MACA/mcoplib/blob/1089e4bafb1096cc1faf41dc683b2d35ca577a15/benchmark/README.md"
+      ]
+    },
+    {
+      "key": "mctlass-crosswise-ring-stage-protocol",
+      "title": "mcTlass分块流水线：crosswise lane映射与共享内存stage复用必须配套",
+      "content": "资料可查，项目未复现。固定mcTlass源码的CrossOffset随MacaRowMajorTensorOpMultiplicandCpAsyncCrosswise布局选择，并结合lane低位与group XOR形成搬运地址；producer/consumer各自回绕stage，并与MetaX同步及fragment交替加载配套。它提供可审计的流水线协议参照，不是再推荐一组tile/warp/stage数值。只移植cp.async或偏移表达式而遗漏读取布局、回绕和同步，不能证明正确性。固定提交未查到已发布commit status/check run或绑定C500的correctness/benchmark回执；README内部历史版本文字不当作当前发行日期。源码Sm80兼容标签不证明C500 ISA资格。",
+      "scope": {
+        "tags": [],
+        "hardware": [],
+        "dtype": [],
+        "shape": {}
+      },
+      "knowledgeMetadata": {
+        "schemaVersion": "operator-studio.knowledge-metadata/v1",
+        "type": "method",
+        "provenance": {
+          "sourceType": "official-document",
+          "sources": [
+            {
+              "reference": "https://github.com/MetaX-MACA/mcTlass/blob/3d125cdd2ae265d6f76c5f5ac3d2cadcd2bfb47d/include/mctlass/gemm/threadblock/mma_multistage.h",
+              "version": "git:3d125cdd2ae265d6f76c5f5ac3d2cadcd2bfb47d",
+              "digest": "0b7bf1e75011279b6c1ecf6a14f012be9956b06448bc386581ea397f52995808"
+            },
+            {
+              "reference": "https://github.com/MetaX-MACA/mcTlass/blob/3d125cdd2ae265d6f76c5f5ac3d2cadcd2bfb47d/README_MX.md",
+              "version": "git:3d125cdd2ae265d6f76c5f5ac3d2cadcd2bfb47d",
+              "digest": "90b843fba170a9fde0197439674f3b71da563bd52de9aa6b5e8d9e590f34eb0d"
+            }
+          ],
+          "processing": [
+            {
+              "method": "machine",
+              "actor": "Codex assistant"
+            },
+            {
+              "method": "machine",
+              "actor": "Codex assistant — source/applicability review; no hardware test"
+            },
+            {
+              "method": "machine",
+              "actor": "Codex assistant — explicit subject delimiters after product probe"
+            }
+          ]
+        },
+        "review": {
+          "status": "reviewed",
+          "reviewer": "Codex assistant — source and applicability review only",
+          "reviewedAt": "2026-10-22T09:25:54.624Z"
+        },
+        "applicability": {
+          "structures": [
+            "tiled-matrix-multiplication"
+          ],
+          "dtypes": [],
+          "layouts": [],
+          "hardware": [],
+          "architectures": [],
+          "capabilities": [],
+          "software": [],
+          "shape": [],
+          "hardwareIndependent": {
+            "parts": [
+              "GEMM：流水线：分块流水线迁移要把producer写入、consumer读取、共享内存布局、stage回绕和同步视为一个完整协议。须证明每次读取发生在对应写入完成后、重用发生在旧消费结束后；单独引入异步复制不构成正确迁移。"
+            ],
+            "basis": [
+              0
+            ]
+          }
+        },
+        "procedure": {
+          "action": "固定实际模板实例化、iterator/layout和原stage数量，对照来源逐步列出每次producer/consumer的共享地址、lane置换、读写stage及回绕/同步关系。只在原允许修改范围和已证目标intrinsic支持下提出协议一致的局部候选，不复制设备参数。",
+          "expectedObservation": "对每个已覆盖K块可证明生产和消费访问同一逻辑元素，写完成先于读，消费完成先于stage覆盖；原尾块与短K语义保留。原正式路径的测量可支持或反对该局部候选，不预设加速。",
+          "failureCondition": "布局或lane置换不匹配、缺同步/回绕证明、旧stage被提前覆盖、目标intrinsic未知、任何非法访问/正确性失败或受保护profile退化时拒绝采用。没有相关边界case时记录覆盖缺口，不宣称算法整体无效或有效。",
+          "validationMethod": "先静态核对同一实例化的全协议；后续另获授权时沿现有完整oracle、固定profiles和原稳定性/接受门槛，核对已有短K、尾块及回绕case。保留源码、环境、规格和预算身份，不由兼容架构标签推断设备或性能。"
+        },
+        "relations": [],
+        "sourceEvidence": [
+          {
+            "sourceIndex": 0,
+            "locator": "include/mctlass/gemm/threadblock/mma_multistage.h#L609-L637",
+            "text": "          // Move to the next stage\n          iterator_A.add_tile_offset({0, 1});\n          iterator_B.add_tile_offset({1, 0});\n\n          this->smem_iterator_A_.add_tile_offset({0, 1});\n          this->smem_iterator_B_.add_tile_offset({1, 0});\n\n          // Add negative offsets to return iterators to the 'start' of the\n          // circular buffer in shared memory\n          if (smem_write_stage_idx == (Base::kStages - 1)) {\n            this->smem_iterator_A_.add_tile_offset({0, -Base::kStages});\n            this->smem_iterator_B_.add_tile_offset({-Base::kStages, 0});\n            smem_write_stage_idx = 0;\n          } else {\n            ++smem_write_stage_idx;\n          }\n\n          if (smem_read_stage_idx == (Base::kStages - 1)) {\n            this->warp_tile_iterator_A_.add_tile_offset(\n                {0, -Base::kStages * Policy::kPartitionsK *\n                        Base::kWarpGemmIterations});\n            this->warp_tile_iterator_B_.add_tile_offset(\n                {-Base::kStages * Policy::kPartitionsK *\n                     Base::kWarpGemmIterations,\n                 0});\n            smem_read_stage_idx = 0;\n          } else {\n            ++smem_read_stage_idx;\n          }",
+            "hardwareIndependent": true
+          },
+          {
+            "sourceIndex": 0,
+            "locator": "include/mctlass/gemm/threadblock/mma_multistage.h#L601-L606",
+            "text": "          if (mctlass::arch::CacheOperation::Builtin == kCacheOpA &&\n              mctlass::arch::CacheOperation::Builtin == kCacheOpB) {\n            __builtin_mxc_arrive(64*64 + 128 *10);\n            __builtin_mxc_barrier();\n          } else {\n            if constexpr (!MacaSpecialTag) __syncthreads();",
+            "hardwareIndependent": false
+          }
+        ]
+      },
+      "evidenceRefs": [
+        "https://github.com/MetaX-MACA/mcTlass/blob/3d125cdd2ae265d6f76c5f5ac3d2cadcd2bfb47d/include/mctlass/gemm/threadblock/mma_multistage.h",
+        "https://github.com/MetaX-MACA/mcTlass/blob/3d125cdd2ae265d6f76c5f5ac3d2cadcd2bfb47d/README_MX.md"
+      ]
+    },
+    {
+      "key": "mctriton-package-compiler-python-abi",
+      "title": "mcTriton适用条件：相同3.0.0版本名不能证明MACA/LLVM/Python ABI相同",
+      "content": "资料可查，项目未复现。固定mcTriton setup.py的构建目录包含平台、Python实现和版本；安装Metax backend，并读取MACA_PATH内ld.lld主版本，主版本19时成对启用OPAQUE_PTR与LLVM19_INTRINSIC，否则关闭。基础包版本3.0.0只在提供TRITON_BUILD_MACA_VERSION时附加+metax标记；因此包名和名义版本不能证明完整构建身份。上游有runtime与matmul对照测试源码，但固定提交无已发布status/check run，本轮未构建或运行，不标ABI或C500已通过。本条补环境适用性，区别于旧GEMM配置和autotune缓存建议。",
+      "scope": {
+        "tags": [],
+        "hardware": [],
+        "dtype": [],
+        "shape": {}
+      },
+      "knowledgeMetadata": {
+        "schemaVersion": "operator-studio.knowledge-metadata/v1",
+        "type": "diagnostic",
+        "provenance": {
+          "sourceType": "official-document",
+          "sources": [
+            {
+              "reference": "https://github.com/MetaX-MACA/mcTriton/blob/7dd407c26568fceaca44cb894138e5202d369805/python/setup.py",
+              "version": "git:7dd407c26568fceaca44cb894138e5202d369805",
+              "digest": "fd9a97b6b9f9577fcaccbad5c0025bef23dcb22f8521a9d421c49e98401a5327"
+            },
+            {
+              "reference": "https://github.com/MetaX-MACA/mcTriton/blob/7dd407c26568fceaca44cb894138e5202d369805/maca_tools/build_triton.sh",
+              "version": "git:7dd407c26568fceaca44cb894138e5202d369805",
+              "digest": "1cafa8bea5ea8a4f554d8f7ab77017b9cabe056f0b423800fab9d4630bb5345d"
+            },
+            {
+              "reference": "https://github.com/MetaX-MACA/mcTriton/blob/7dd407c26568fceaca44cb894138e5202d369805/README.md",
+              "version": "git:7dd407c26568fceaca44cb894138e5202d369805",
+              "digest": "82a3029dc001b38cd9c28a355c98170259f29c216b81aef322c9bda69c5441ed"
+            },
+            {
+              "reference": "https://github.com/MetaX-MACA/mcTriton/blob/7dd407c26568fceaca44cb894138e5202d369805/python/test/unit/runtime/test_driver.py",
+              "version": "git:7dd407c26568fceaca44cb894138e5202d369805",
+              "digest": "b2638b489f98325c78789ec91f7f62d396234771db80f48e7c1995d582f82415"
+            },
+            {
+              "reference": "https://github.com/MetaX-MACA/mcTriton/blob/7dd407c26568fceaca44cb894138e5202d369805/python/test/unit/operators/test_matmul.py",
+              "version": "git:7dd407c26568fceaca44cb894138e5202d369805",
+              "digest": "030710d23a2bb7b210d271f7374b3436e7b07da7bce107763facf6f6b9f15b76"
+            }
+          ],
+          "processing": [
+            {
+              "method": "machine",
+              "actor": "Codex assistant"
+            },
+            {
+              "method": "machine",
+              "actor": "Codex assistant — source/applicability review; no hardware test"
+            },
+            {
+              "method": "machine",
+              "actor": "Codex assistant — explicit subject delimiters after product probe"
+            }
+          ]
+        },
+        "review": {
+          "status": "reviewed",
+          "reviewer": "Codex assistant — source and applicability review only",
+          "reviewedAt": "2026-10-22T09:25:54.624Z"
+        },
+        "applicability": {
+          "structures": [],
+          "dtypes": [],
+          "layouts": [],
+          "hardware": [],
+          "architectures": [],
+          "capabilities": [],
+          "software": [],
+          "shape": [],
+          "hardwareIndependent": {
+            "parts": [
+              "mcTriton：ABI：复用编译型GPU包时记录原始wheel/源码摘要、实际导入路径、backend、Python平台/ABI、编译器和运行时完整身份；版本字符串相同不能代替匹配证明。缺任一关键身份时保留适用性未知，不自动替换wheel或动态库。"
+            ],
+            "basis": [
+              0
+            ]
+          }
+        },
+        "procedure": {
+          "action": "只读记录实际包来源及摘要、完整版本、triton导入路径、Metax backend、Python ABI/平台和MACA/LLVM路径/版本。对照固定setup.py与build_triton.sh核对ld.lld主版本和成对构建开关；不把分支名3.0或公开目录版本当完整兼容矩阵。",
+          "expectedObservation": "能够将实际加载包与原wheel/固定源码及构建链一一对应；一致、冲突和未知条件明确可见。只有后续授权的原入口加载/编译/独立正确性结果才能进一步说明该环境可执行，包名本身不证明设备效果。",
+          "failureCondition": "包来源、ABI、backend或动态库身份缺失/冲突，配套编译开关不一致，或后续实际导入/符号解析/编译/正确性失败，均阻止声称该环境适用；不改MACA版本文件或放宽原保护来规避失败。",
+          "validationMethod": "本轮仅核对固定源身份和构建条件，不安装或运行GPU。后续如获执行授权，复用当前Product已有最小加载及完整固定oracle/profile入口，绑定实际source/spec/environment；上游测试代码和空commit检查状态不能代替真实回执。"
+        },
+        "relations": [],
+        "sourceEvidence": [
+          {
+            "sourceIndex": 0,
+            "locator": "python/setup.py#L289-L301",
+            "text": "def get_lld_version(lld_path='ld.lld'):\n    try:\n        result = subprocess.run([lld_path, '--version'], \n                               capture_output=True, text=True, timeout=10)\n        version_output = result.stdout\n\n        version_match = re.search(r'LLD\\s+(\\d+)\\.\\d+\\.\\d+', version_output)\n        if not version_match:\n            version_match = re.search(r'lld\\s+(\\d+)\\.\\d+\\.\\d+', version_output, re.IGNORECASE)\n        \n        if version_match:\n            major_version = int(version_match.group(1))\n            return major_version",
+            "hardwareIndependent": true
+          },
+          {
+            "sourceIndex": 0,
+            "locator": "python/setup.py#L458-L467",
+            "text": "        maca_path = os.environ.get('MACA_PATH')\n        assert maca_path, \"Not found MACA_PATH\"\n        ld_lld_path = maca_path + \"/mxgpu_llvm/bin/ld.lld\"\n        llvm_version = get_lld_version(ld_lld_path)\n        if llvm_version == 19:  # Default ON\n            cmake_args += [\"-DTRITON_USE_OPAQUE_PTR=ON\"]\n            cmake_args += [\"-DTRITON_USE_LLVM19_INTRINSIC=ON\"]\n        else:\n            cmake_args += [\"-DTRITON_USE_OPAQUE_PTR=OFF\"]\n            cmake_args += [\"-DTRITON_USE_LLVM19_INTRINSIC=OFF\"]",
+            "hardwareIndependent": false
+          }
+        ]
+      },
+      "evidenceRefs": [
+        "https://github.com/MetaX-MACA/mcTriton/blob/7dd407c26568fceaca44cb894138e5202d369805/python/setup.py",
+        "https://github.com/MetaX-MACA/mcTriton/blob/7dd407c26568fceaca44cb894138e5202d369805/maca_tools/build_triton.sh",
+        "https://github.com/MetaX-MACA/mcTriton/blob/7dd407c26568fceaca44cb894138e5202d369805/README.md",
+        "https://github.com/MetaX-MACA/mcTriton/blob/7dd407c26568fceaca44cb894138e5202d369805/python/test/unit/runtime/test_driver.py",
+        "https://github.com/MetaX-MACA/mcTriton/blob/7dd407c26568fceaca44cb894138e5202d369805/python/test/unit/operators/test_matmul.py"
+      ]
+    },
+    {
+      "key": "mcoplib-c500-upstream-benchmark-reference",
+      "title": "mcoplib C500公开基准：仅作有条件的上游参考",
+      "content": "固定提交公开C500基准CSV包含算子、dtype、shape、Acc_Pass、Cos_Dist、样本、CPU/GPU Time及Noise。表中Yes是上游字段，不是本项目验证；部分GPU Time位置出现形状文本，不能当有效时间。缺少完整MACA/PyTorch/编译/切片/时钟条件及原始执行回执时，跨环境性能比较保持未知。只保存来源与问题，不补造条件、修补数字或导入为execution observation。",
+      "scope": {
+        "tags": [],
+        "hardware": [
+          "c500"
+        ],
+        "dtype": [],
+        "shape": {}
+      },
+      "knowledgeMetadata": {
+        "schemaVersion": "operator-studio.knowledge-metadata/v1",
+        "type": "reference",
+        "provenance": {
+          "sourceType": "official-document",
+          "sources": [
+            {
+              "reference": "https://github.com/MetaX-MACA/mcoplib/blob/1089e4bafb1096cc1faf41dc683b2d35ca577a15/benchmark/statistics/mcoplib_ops_performance_C500.csv",
+              "version": "git:1089e4bafb1096cc1faf41dc683b2d35ca577a15",
+              "digest": "ccd2770b6076c4ee73dee2c797e360cd63978522e70514bd3092f8fea1b37abd"
+            }
+          ],
+          "processing": [
+            {
+              "method": "machine",
+              "actor": "Codex assistant — source-linked synthesis"
+            },
+            {
+              "method": "machine",
+              "actor": "Codex assistant — source/applicability review; no hardware test"
+            }
+          ]
+        },
+        "review": {
+          "status": "reviewed",
+          "reviewer": "Codex assistant — source and applicability review only",
+          "reviewedAt": "2026-10-22T09:14:46.820Z"
+        },
+        "applicability": {
+          "structures": [],
+          "dtypes": [],
+          "layouts": [],
+          "hardware": [
+            "c500"
+          ],
+          "architectures": [],
+          "capabilities": [],
+          "software": [],
+          "shape": []
+        },
+        "procedure": {
+          "action": "在人工查阅时按确切算子、dtype和shape定位CSV原始行，核对字段类型与原始执行/软件身份；仅记录上游声明和缺口。",
+          "expectedObservation": "可追溯到固定提交的原行；有效数值、字段错误、缺失环境和未复现状态分别可见。",
+          "failureCondition": "计时字段错位、没有原始执行证明、软硬件或规格不匹配时，不计算本项目加速比，不认定有效收益。",
+          "validationMethod": "本次只审阅固定文件；未来获准实测时须走原公共串行队列、独立oracle、完整用例和稳定计时门槛。"
+        },
+        "relations": [],
+        "sourceEvidence": [
+          {
+            "sourceIndex": 0,
+            "locator": "benchmark/statistics/mcoplib_ops_performance_C500.csv#L1-L2",
+            "text": "op_name,Device,Device Name,Acc_Pass,Cos_Dist,Op,dtype,Shape,Samples,CPU Time (sec),Noise,GPU Time (sec),Noise,Elem/s (elem/sec),GlobalMem BW (bytes/sec),BWUtil,Samples,Batch GPU (sec),Bits,scenario_id,shared_experts,num_expert_group,group_topk,top_k,renormalize,routed_scaling_factor,use_correction_bias,NE_N,NE_K,Batch,MaxContextLen,enable_pdl,PaddedHeads,dstate,n_groups\napply_repetition_penalties,0,MetaX C500,Yes,3.58e-07,apply_repetition_penalties,float16,(512 128000),986,0.005765252605076138,0.003056375980756206,0.0056960452244366475,0.003056375980756206,11505526627.289316,69033339537.58945,0.03745298369009844,986,0.005697445932798392,,,,,,,,,,,,,,,,,",
+            "hardwareIndependent": false
+          }
+        ]
+      },
+      "evidenceRefs": [
+        "https://github.com/MetaX-MACA/mcoplib/blob/1089e4bafb1096cc1faf41dc683b2d35ca577a15/benchmark/statistics/mcoplib_ops_performance_C500.csv"
+      ]
+    }
+  ]
+}

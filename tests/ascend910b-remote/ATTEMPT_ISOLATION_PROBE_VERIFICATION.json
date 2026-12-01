@@ -1,0 +1,82 @@
+{
+  "schema": "operator-studio.ascend-attempt-probe-local-verification/v1",
+  "verifiedAt": "2026-10-11T10:38:45.538527+00:00",
+  "scope": "Fixed diagnostic source and CPU tests only; existing production candidate guard unchanged",
+  "platform": "Windows CPU",
+  "results": [
+    {
+      "command": "python -I -B tests/ascend910b-remote/attempt-prerequisites-test.py",
+      "passed": 6,
+      "failed": 0,
+      "log": "tests/ascend910b-remote/.cache/attempt-prerequisites-test.py.log"
+    },
+    {
+      "command": "python -I -B tests/ascend910b-remote/attempt-cpu-probe-test.py",
+      "passed": 13,
+      "failed": 0,
+      "log": "tests/ascend910b-remote/.cache/attempt-cpu-probe-test.py.log"
+    }
+  ],
+  "syntax": {
+    "pythonSourceAstFiles": 2,
+    "passed": true
+  },
+  "whitespace": {
+    "scopedGitDiffCheckExitCode": 0,
+    "allDeliveredFilesChecked": true
+  },
+  "evidenceClassification": "local CPU and explicitly simulated kernel metadata; no live-hardware evidence",
+  "nativeProbeExecuted": false,
+  "hardwareProbed": false,
+  "candidateExecutionAllowed": false,
+  "publishable": false,
+  "sourceFiles": [
+    {
+      "path": "client-runtime/ascend910b-remote/inspect-attempt-prerequisites.py",
+      "sha256": "6ea08b1138db1eb6c409e648a33db6e7b2a38a0d4c89ebf193e7f313d0121733"
+    },
+    {
+      "path": "client-runtime/ascend910b-remote/attempt-cpu-probe.py",
+      "sha256": "bbaf9a09a24aeebe2b926ce5f8590afd1e20682cab519f0535c5067c60e45fca"
+    },
+    {
+      "path": "client-runtime/ascend910b-remote/ATTEMPT_ISOLATION.md",
+      "sha256": "4cadca3c9cbd0293bc9181fb5bb666a51c23927684e62caaed6b013d966a5a36"
+    },
+    {
+      "path": "client-runtime/ascend910b-remote/README.md",
+      "sha256": "d8741c7f1eb3f52eb01743591baa0c07f00d74244605582ff0d434f0f871e418"
+    },
+    {
+      "path": "tests/ascend910b-remote/attempt-prerequisites-test.py",
+      "sha256": "89e8cb1bf9eb491ccaf83d9444b599591f0658afc9c46f8dad100a4e98b53b3b"
+    },
+    {
+      "path": "tests/ascend910b-remote/attempt-cpu-probe-test.py",
+      "sha256": "add9b7a0f3911e0772a1b2b6e7b9812f554cb56d0202667671f3441c279e2170"
+    },
+    {
+      "path": "tests/ascend910b-remote/README.md",
+      "sha256": "f84cb049d2db6118fd2767cc62a9867d3690c8ce02fb7af4b9fc49a49e4d8237"
+    }
+  ],
+  "logs": [
+    {
+      "path": "tests/ascend910b-remote/.cache/attempt-prerequisites-test.py.log",
+      "sha256": "ef8b6be13eafed5769f5b4675184f06f6051ede8eae5340b294b1d2938fb3569"
+    },
+    {
+      "path": "tests/ascend910b-remote/.cache/attempt-cpu-probe-test.py.log",
+      "sha256": "ee97a156a3644ca37dc4a22f4fcadadea561a75141ebaa352872131a3115b486"
+    }
+  ],
+  "remaining": [
+    "Parent must bind reviewed native source root and existing approved project root in the proposed command, then review any execution separately.",
+    "Run fixed Linux CPU feasibility probe only after that review; this task has not run it.",
+    "Production child launch boundary/receipt and hostile-candidate confinement still need implementation and native verification.",
+    "Device ownership/access and exact Python/CANN/torch_npu/compiler dependency closure remain to verify.",
+    "Actual NPU correctness/timing/cancellation and original Mission/Gate acceptance remain unverified."
+  ],
+  "repositoryWideGates": "Not rerun for this dedicated diagnostic increment; shared integration owns combined release/robustness gates.",
+  "nativeInventoryAttribution": "Parent supplied read-only tool-state evidence from attempt-tools-readonly-20261011-1025; not independently executed here."
+}

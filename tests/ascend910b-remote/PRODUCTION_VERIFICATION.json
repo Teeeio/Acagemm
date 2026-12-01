@@ -1,0 +1,279 @@
+{
+  "schema": "operator-studio.ascend-remote-production-verification/v1",
+  "checkedAt": "2026-10-11T10:21:55.449472+00:00",
+  "scope": "Local CPU-only tests; no SSH/authentication/model/NPU or host configuration changes. No commit/push.",
+  "suite": {
+    "tests": 84,
+    "passed": 84,
+    "failed": 0,
+    "log": "tests/ascend910b-remote/.cache/production-review-suite.log",
+    "logDigest": "sha256:a05853f21981e0aeea6a7d751ac154b5b544ef721828dc7239018243b9591711"
+  },
+  "afterFinalCompatibilityFix": {
+    "tests": 3,
+    "passed": 3,
+    "log": "tests/ascend910b-remote/.cache/production-entry-final.log",
+    "logDigest": "sha256:e9fabe7aabde405f121539aa5653921ef093b318921c5b828367704c5954cd1f"
+  },
+  "adjacentTests": [
+    {
+      "test": "tests\\runtime-query-service-test.mjs",
+      "exitCode": 0,
+      "seconds": 0.12,
+      "log": "tests\\ascend910b-remote\\.cache\\adjacent-runtime-query-service-test.mjs.log"
+    },
+    {
+      "test": "tests\\target-start-admission-test.mjs",
+      "exitCode": 0,
+      "seconds": 6.28,
+      "log": "tests\\ascend910b-remote\\.cache\\adjacent-target-start-admission-test.mjs.log"
+    },
+    {
+      "test": "local-c500-launch-mode-test.mjs",
+      "exitCode": 0,
+      "seconds": 0.2,
+      "log": "tests\\ascend910b-remote\\.cache\\adjacent-local-c500-launch-mode-test.mjs.log"
+    },
+    {
+      "test": "tests\\generic-tui-production-api-test.mjs",
+      "exitCode": 0,
+      "seconds": 63.44,
+      "log": "tests\\ascend910b-remote\\.cache\\adjacent-generic-tui-production-api-test.mjs.log"
+    },
+    {
+      "test": "module-boundary-test.mjs",
+      "exitCode": 0,
+      "seconds": 0.18,
+      "log": "tests\\ascend910b-remote\\.cache\\adjacent-module-boundary-test.mjs.log"
+    },
+    {
+      "test": "server-routes-test.mjs",
+      "exitCode": 0,
+      "seconds": 0.13,
+      "log": "tests\\ascend910b-remote\\.cache\\adjacent-server-routes-test.mjs.log"
+    }
+  ],
+  "syntax": {
+    "javascriptFiles": 29,
+    "pythonAST": 1,
+    "status": "passed"
+  },
+  "sharedWhitespaceCheck": "passed",
+  "runtimeEvidence": [
+    {
+      "path": "tests/ascend910b-remote/.cache/running-at9r6S/evidence.json",
+      "digest": "sha256:c68ec83e2e949ffac5c8145ffbd7b3b76a7951b1125a170d0be967314b33c239"
+    },
+    {
+      "path": "tests/ascend910b-remote/.cache/production-cITFZt/api-evidence.json",
+      "digest": "sha256:399e5c64818f6438701fc9409c70d1e8a3acd3ac651a0f13d1f57f4cc1a36c90"
+    },
+    {
+      "path": "tests/ascend910b-remote/.cache/production-TM09SF/doctor-evidence.json",
+      "digest": "sha256:e672aa6291feeb365004236bde5d05f06285a65e20c8184b648352ae4554573e"
+    }
+  ],
+  "deliveryFiles": [
+    {
+      "path": "client-runtime/application/README.md",
+      "digest": "sha256:30cd29f53dc25ad82ba96ecda0c746c804f06265e4989b5af6eed1f7fc6cb1c0"
+    },
+    {
+      "path": "client-runtime/application/runtime-query-service.mjs",
+      "digest": "sha256:c42f6c24b5e535b71d5a64471840d78086b7050dc0c54f6ea8ee725bd18bfe97"
+    },
+    {
+      "path": "client-runtime/ascend910b-remote/approved-instance.mjs",
+      "digest": "sha256:ea3437b5dffbd0f84aeba2dca2c3154f06c1ee5c5772f1bb9cbfd875b25957a8"
+    },
+    {
+      "path": "client-runtime/ascend910b-remote/channel-probe.mjs",
+      "digest": "sha256:e0a2e2232ab98208f4cbfd774694fe28f73f8c005fa6415725cc6ce61858b851"
+    },
+    {
+      "path": "client-runtime/ascend910b-remote/client.mjs",
+      "digest": "sha256:e8b6f89e345f615c31bbc40b8a3e4483df9a87cb9cb0a747da560f7848979c58"
+    },
+    {
+      "path": "client-runtime/ascend910b-remote/composition.mjs",
+      "digest": "sha256:24a29b0885ba58bed7152798d9568733446f69d1b83cf9ec988a45befeac3a09"
+    },
+    {
+      "path": "client-runtime/ascend910b-remote/CONNECTION.md",
+      "digest": "sha256:6a2dedb04e17b2ce2186bed40b0ff90eb1bae115529058b0b8dea06d5c2fdeb5"
+    },
+    {
+      "path": "client-runtime/ascend910b-remote/deployment-boundary.mjs",
+      "digest": "sha256:0eb3f5f9b1401bdef8dcb2a84a2e82db2fca9350552cfaa17fd4267a8041bb71"
+    },
+    {
+      "path": "client-runtime/ascend910b-remote/deployment.example.json",
+      "digest": "sha256:f29aa5f7a4580e5b0d9ab120f121fbc86ddfbc351bb1bddccba2f325cac5c213"
+    },
+    {
+      "path": "client-runtime/ascend910b-remote/DEPLOYMENT.md",
+      "digest": "sha256:2d95aab26abd5776715dba9b27ddf7fea1b49c7763ce59a9fb8ecabdb3d6b89c"
+    },
+    {
+      "path": "client-runtime/ascend910b-remote/framing.mjs",
+      "digest": "sha256:fd208f62bc7d957c508730e324c90f814bd20236d3383a45220a7245e067cc4a"
+    },
+    {
+      "path": "client-runtime/ascend910b-remote/owner-state.mjs",
+      "digest": "sha256:c1ea2a2d74c130f16832875285707e714cfcb6807125b7f3385ae422787612bd"
+    },
+    {
+      "path": "client-runtime/ascend910b-remote/ports.mjs",
+      "digest": "sha256:50206e9c1ede564ff41038a4401c644973ae37ec8543271e66909ef9023b42a4"
+    },
+    {
+      "path": "client-runtime/ascend910b-remote/production-runtime.mjs",
+      "digest": "sha256:696af1c3c71537cfe4e5746e5aad4f3fcdac3a24cc06d6bd6eaa44fb87809c2c"
+    },
+    {
+      "path": "client-runtime/ascend910b-remote/PRODUCTION.md",
+      "digest": "sha256:e9741cc6bbcc444525361c043a5e354047689ad028ab689073d6b2f2f782e554"
+    },
+    {
+      "path": "client-runtime/ascend910b-remote/protocol.mjs",
+      "digest": "sha256:19ec2f734a21b4e6baa0926c5f19cd65ed26868c6d73823aff6b0660bbd999a9"
+    },
+    {
+      "path": "client-runtime/ascend910b-remote/putty-stdio.mjs",
+      "digest": "sha256:c41085d7bf535ce5ebc66b7c074d669687de10b5554e78b26a04818735e17971"
+    },
+    {
+      "path": "client-runtime/ascend910b-remote/README.md",
+      "digest": "sha256:f58bd0e3e1ce277301c7e62d5616cf246d708f6d7bdfd70a9656d23f067bf296"
+    },
+    {
+      "path": "client-runtime/ascend910b-remote/rpc-journal.mjs",
+      "digest": "sha256:c0c3caa4552b4025341bc6fd6a54e8bbb10383dff3bd4610ad096f8c2b3f08e1"
+    },
+    {
+      "path": "client-runtime/ascend910b-remote/serve.mjs",
+      "digest": "sha256:71e1206d974a97550df5f7b5984b5c801be7ea088d99a4cbe7a58f11352b820f"
+    },
+    {
+      "path": "client-runtime/ascend910b-remote/stdio-lock.py",
+      "digest": "sha256:0a4f9c7c03dc8380dcca0ce2711d6ff3b5d036b3107af2ba69761381a434aa72"
+    },
+    {
+      "path": "client-runtime/ascend910b-remote/STDIO.md",
+      "digest": "sha256:7365831d933ac524a90d29a4c393a337a59c2e8ccc6bca8e6fd8688e516218f5"
+    },
+    {
+      "path": "client-runtime/ascend910b-remote/stdio.mjs",
+      "digest": "sha256:8909219d11f10a3d7c764b75e9c066ce7b56910a9f4597b42965efeed0defc49"
+    },
+    {
+      "path": "client-runtime/ascend910b-remote/worker.mjs",
+      "digest": "sha256:72ab5900529c6c6eab87abe382de532201a5ce322212e20ad2ab6f9e1a099116"
+    },
+    {
+      "path": "client-runtime/local-server.mjs",
+      "digest": "sha256:68762fb4d1fb9a3490223f2efd823d7e260535371235a555588e83e7b675033e"
+    },
+    {
+      "path": "client-runtime/README.md",
+      "digest": "sha256:2a1de5818beca3eaa2d0cf1d89ae23e7d5fbce72f8a42fdff73553345e73d539"
+    },
+    {
+      "path": "tests/ascend910b-remote/.gitignore",
+      "digest": "sha256:e98b489fc82363b3989c677a3dffa5bf13a21edfbb20581af7f1a32377273272"
+    },
+    {
+      "path": "tests/ascend910b-remote/BOUNDARY_VERIFICATION.json",
+      "digest": "sha256:7b65bdbaa9fbf2cfbb835ab80d2a05a037a7002fb69e85af1931d86f660c4bf6"
+    },
+    {
+      "path": "tests/ascend910b-remote/deployment-boundary-test.mjs",
+      "digest": "sha256:44fafc19d1fbd2b4e9ba11f230439b23fa335c87d5ba7a7bc3208d7b4a570571"
+    },
+    {
+      "path": "tests/ascend910b-remote/deployment-fixture.mjs",
+      "digest": "sha256:d250410e30e7bb46d457539e5bd65dde73b5f6faa716655434e2311e80d0c3bb"
+    },
+    {
+      "path": "tests/ascend910b-remote/doctor-cpu-child.mjs",
+      "digest": "sha256:04556d3594fbc0fb93a97a522ace64ecbab79d3002350195e7a4b65ff0fcb580"
+    },
+    {
+      "path": "tests/ascend910b-remote/production-entry-test.mjs",
+      "digest": "sha256:39b909457fb222501bce38543a6c56f3e2086fc3fd29a27f2a52df528d65325b"
+    },
+    {
+      "path": "tests/ascend910b-remote/README.md",
+      "digest": "sha256:896b241835ba8d0120fbf71f53939389552453908a41796bdddf9069a3947ef1"
+    },
+    {
+      "path": "tests/ascend910b-remote/remote-worker-test.mjs",
+      "digest": "sha256:a7e68b55075a437f2899de7049622701d8ed1dcf9f519862c9d6abeed0a7167e"
+    },
+    {
+      "path": "tests/ascend910b-remote/review-fixes-test.mjs",
+      "digest": "sha256:3a412bfa7ff2fb911313bf4a71a9d2fc4191c90185ef438dbcd515fef4b1bc46"
+    },
+    {
+      "path": "tests/ascend910b-remote/running-cpu-child.mjs",
+      "digest": "sha256:8ea3f99d93d4cf5e6726e00431398bb25ed16ae5565f93ff2078c31a5dba7cd2"
+    },
+    {
+      "path": "tests/ascend910b-remote/running-cpu-worker.mjs",
+      "digest": "sha256:140adccbbf43fc566c67c5063275eafb1bd8f4637d8b08d24d7f1703d503e888"
+    },
+    {
+      "path": "tests/ascend910b-remote/running-recovery-test.mjs",
+      "digest": "sha256:b1fbaa5f177fed4da3485c0b04e16100edd2b1e35884c5fc245576af787a596b"
+    },
+    {
+      "path": "tests/ascend910b-remote/stdio-cpu-child.mjs",
+      "digest": "sha256:a48ae6132e95f9d6abc73ad351086f0db3ad3ab12de52aeca75fe596e770f105"
+    },
+    {
+      "path": "tests/ascend910b-remote/stdio-test.mjs",
+      "digest": "sha256:cccb4cd0c4bca0f492a9aa62e64d1000f40b4c1f9a08851662a82bf90816a0d5"
+    },
+    {
+      "path": "tests/ascend910b-remote/STDIO_VERIFICATION.json",
+      "digest": "sha256:6144174cbc29d8a15be27a091e8a6cc125c04293e3661b4fdac5d0e7690dc007"
+    },
+    {
+      "path": "tests/ascend910b-remote/VERIFICATION.json",
+      "digest": "sha256:7d6e4971d84ad156d76e792b283a93ea66a1c0edabfa986c28055b3b1af4fb8f"
+    },
+    {
+      "path": "tools/local-c500-tester/production-api.mjs",
+      "digest": "sha256:15f21c9d19f69678f421e37ab74243eb1d00ae8f9804488b33e6d0b77d9b5ee6"
+    },
+    {
+      "path": "tools/local-c500-tester/README.md",
+      "digest": "sha256:5a00be482329d7cfc1fa86970e19e37842ca9b7389ef28ae49a36ca7a6aeb5d2"
+    }
+  ],
+  "implemented": [
+    "explicit remote Production composition with existing package/queue/Gate path",
+    "remote Doctor and cached observation preflight",
+    "exact approved-existing-instance policy with candidate execution blocked",
+    "independent total-frame and idle deadlines",
+    "running CPU process disconnect/reconnect/reconciliation/cancel with matched owner and release receipt"
+  ],
+  "nativeAcceptance": {
+    "performed": false,
+    "liveHardware": false,
+    "publishable": false,
+    "linuxFlockVerified": false,
+    "kokoVerified": false,
+    "npuVerified": false
+  },
+  "remaining": [
+    "Actual approved container HostConfig/mount/security/namespace inspection and independently pinned digests",
+    "Authorized shared SSH/Koko binary stream/exit probe and Linux flock/NFS proof",
+    "Existing privileged/writable instance cannot run arbitrary candidates under a claimed project-only write scope; candidate effects remain blocked until an authorized enforced boundary exists",
+    "Actual CANN/torch_npu/toolchain compatibility, NPU correctness/timing/cancellation and full Mission Gate"
+  ],
+  "fullRepositoryGates": {
+    "verify:local-c500-release": "not run in this scoped revision; required before integration/merge",
+    "verify:non-hardware-robustness": "not run in this scoped revision; shared integration owner should run once on combined snapshot"
+  }
+}

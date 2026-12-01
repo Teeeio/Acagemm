@@ -76,6 +76,36 @@ This shortens an unnecessary overrun. It does not claim an atomic server-side
 two-round limit and does not change any deadline, provider, matrix, source
 identity rule or runtime autopilot behavior.
 
+### Durable experience after the latest collection was replaced
+
+The collection counters describe only the latest collection, which a later
+cancelled test can overwrite with `skipped/0`. When all other observation-ready
+conditions hold but that fast signal is absent, the driver reads the Project
+Experience API and calls the pure
+`hasDurableCandidateExperience({experiences, task, missionId, projectId})` in
+`shared-gpu-acceptance.mjs`. Budget-terminal admission always uses this exact
+binding rather than counters, even if the latest counters are positive.
+
+The helper requires a completed real shared-GPU candidate task and exactly one
+active, versioned, observed hardware execution record with the same Project,
+Mission, candidate id, normalized SHA-256 patch digest and queue request id. The
+record must describe a passed GPU execution; Agent run ids, prompt context,
+baseline/human records, missing identities, simulation and ambiguous matches
+cannot substitute. The repository read supplies persistence evidence; the helper
+does not perform I/O or create records. No historical record is inferred from a
+count. Normal positive-counter readiness still stops immediately before extra
+reads; after stopping, every default-mode path (including one-task mode) must
+pass the same durable task binding check on a fresh Project API read. All final
+candidate/continuation/rollback/stop checks remain mandatory.
+
+Fallback reads are needed before readiness can be established; once established,
+the driver stops immediately and preserves the pre-stop state as before. A safe
+budget termination remains `budget_terminal`, never `full_success`. Regression:
+`node tests/shared-gpu-observer-stop-test.mjs` persists and reopens a real
+Experience repository, rejects foreign/missing/conflicting identities and runs
+the actual observer against inert local HTTP fixtures for both fallback paths.
+No model, GPU or budget override is used.
+
 ## Configuration
 
 | Variable | Default | Meaning |
@@ -83,8 +113,11 @@ identity rule or runtime autopilot behavior.
 | `E2E_AGENT_RUNTIME` | `claude-code` | provider (`codex-cli` is an explicit override) |
 | `E2E_AGENT_MODEL` | — | declared model label; stays `declared` provenance, never `observed` |
 | `OPERATOR_CODEX_MODEL` | `gpt-5.6-sol` | codex-only tier; ignored by other providers |
-| `E2E_GPU_FAMILIES` | `affine,reduction,normalization` | families to run |
-| `E2E_GPU_CANDIDATE_TASKS` | `2` | candidate tasks per family (1–3) |
+| `E2E_GPU_FAMILIES` | `affine,reduction,normalization` | families to run (entries are trimmed) |
+| `E2E_GPU_MISSION_SET` | `default` | `default` \| `g-local-core` (see below) |
+| `E2E_GPU_CANDIDATE_TASKS` | `2` | candidate tasks per family (1–3); **default set only** |
+| `E2E_GPU_IMPLEMENTATION` | `pytorch-python` | implementation language the Mission declares; **default set only** |
+| `E2E_GPU_LAUNCH_MODE` | `runtime` | `runtime` \| `production-entry` (see below) |
 | `E2E_GPU_TIMEOUT_MS` | `720000` | mission budget (30 s – 30 min) |
 | `OPERATOR_MAIN_AGENT_BUDGET_MS` | `180000` | main-agent budget |
 | `OPERATOR_CODEX_LOGICAL_CLEANUP_MS` | `60000` | logical cleanup budget |
@@ -100,6 +133,98 @@ The declared model is never promoted to an observation. The responding model is
 read only from provider-reported `assistant.message.model` in the current
 attempt's own `bridge` records, and only that fully observed value can make a run
 comparable.
+
+### `E2E_GPU_MISSION_SET=g-local-core`
+
+The default Mission set is a control-flow fixture for the controlled experience
+study: its target is deliberately unreachable so every round settles as
+`reference`/`reject` and automatically starts the next round. G-LOCAL-CORE asks a
+different question — can the production workflow, started from the official entry,
+settle *fully-correct new Candidates* on this machine — so it needs its own Mission
+identities and reachable targets.
+
+Each `E2E_GPU_FAMILIES` entry is then a frozen Mission id (`family@spec`, e.g.
+`affine@32x256`), resolved in `scripts/g-local-core-missions.mjs`. An unknown or
+misspelled entry is an error, never a silently different Mission. In this mode the
+driver:
+
+* takes each Mission's source, goal, title, operator and objective from that
+  module instead of the historical fixture values;
+* records `missionSet` and `noiseRule` in `config`, so a fingerprint can say which
+  set produced it. The default set's `config` is unchanged and its fingerprints are
+  not retired;
+* settles **one Candidate per Mission**. Reaching the target ends the Mission after
+  a single round, so waiting for the default two completed Candidates (or for the
+  rollback that only an unmet target produces) would time out on exactly the
+  Missions this gate exists to observe. `E2E_GPU_CANDIDATE_TASKS` is refused here;
+* replaces the two-round continuation verification with a §15.2 verdict from
+  `scripts/local-core-acceptance.mjs`, reported per Mission on
+  `summaries[].localCore` and rolled up on `localCoreBatch`. The verdict never
+  decides adoption — it reads the Gate's own `adoption.status` and only reports it.
+  A fully-correct Candidate the Gate kept as a reference is `improved_not_adopted`
+  or `retained_no_gain`, not a failure; a Mission with no fully-correct new
+  Candidate is `failure`;
+* binds the settlement to the **production Gate's own recorded evidence binding**
+  (`decisionReview.gate.decision.binding`), not to a round archive. A round is
+  archived by the *next* round's `resetMissionRunState`, and a reached target ends
+  the Mission with no next round — so an adopted Mission has an empty `runHistory`
+  by construction, and requiring an archive here would fail exactly the Missions
+  this gate exists to observe. What the production record said is retained on
+  `summaries[].localCoreBinding` (including `roundArchived`, so a missing round id
+  is never ambiguous). Identity mismatches — a review naming another Candidate, a
+  Gate bound to another digest or Mission, a benchmark naming another Candidate, a
+  live observation disagreeing with the record — are reported as binding conflicts
+  on that Mission. An *absent* decision is not a conflict: the verdict already
+  answers "no production decision" as an unproven Candidate. A round archive, when
+  one does exist, is cross-checked and must agree, but is never required;
+* reports violated evidence bindings on the Mission they belong to instead of
+  aborting the whole set. The default set still fails on the first violation.
+
+`E2E_GPU_MISSION_SET=g-local-core` cannot be combined with
+`E2E_EXPERIENCE_CONDITION`: the study's `full_success` requires a clean rollback,
+which an adopted round never produces. Both combinations are rejected before any
+process is spawned.
+
+The batch dispatcher for the full 12-Mission gate is
+`scripts/run-g-local-core-batch.mjs` (one child per Mission, strictly serial; the
+GPU is the scarce resource, and a crashed Mission must not take the other eleven
+with it). See its `--help` header for `--missions`, `--resume` and `--budget-ms`.
+
+### `E2E_GPU_IMPLEMENTATION`
+
+Which implementation language the created Mission declares. Unset means
+`pytorch-python` — what every previous run created — so the default path is
+unchanged and no existing fingerprint is retired: the value enters `config` only
+when it is not the default, exactly like `missionSet`.
+
+A diagnostic may name any registered adapter id from
+`client-runtime/operator-language.mjs` (`triton`, `cuda-cpp-extension`,
+`mxmaca-cpp-extension`) to exercise that language through the real path: the
+Mission's prompt, its candidate file contract, its package and its runner are all
+chosen from the language. An unknown id is refused before any process is spawned.
+An id the bound backend does not cover is **not** refused here — the preparation
+admission owns that, so the refusal comes from the product path with
+`PACKAGE_LANGUAGE_UNSUPPORTED` rather than from the harness.
+
+Two fixtures may not be re-labelled, and both are refused up front: the frozen
+G-LOCAL-CORE set (its recorded numbers describe PyTorch Missions) and the
+controlled experience study (whose Mission is part of its recorded identity).
+
+### `E2E_GPU_LAUNCH_MODE=production-entry`
+
+`runtime` (default) spawns `client-runtime/local-server.mjs` directly.
+`production-entry` instead launches the Runtime through the production TUI's own
+`tools/local-c500-tester/production-api.mjs` — the exact
+`ensureProductionRuntime` + `assertProductionPreflight` pair `tui.mjs` runs at
+startup, under the env contract the launcher exports — into a run-scoped tester
+home. G-LOCAL-CORE requires this mode: a harness that spawns the server itself is
+not the official entry.
+
+Only how the Runtime process comes up changes; Mission setup, the observation
+loop, every assertion, the Gate and the evidence are identical in both modes. The
+value is recorded on `attempt.launch` and in the summary, and deliberately **not**
+in `config`: a fingerprint that differed only by launch path would retire every
+retained audit for a reason that is not a measurement condition.
 
 ## Artifacts
 

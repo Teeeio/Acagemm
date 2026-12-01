@@ -1,0 +1,56 @@
+Softmax 人工迭代配置单
+
+启动：在项目目录执行 npm run tui，选择创建新 Mission → 通用算子 → 表单填写。
+导入素材：Enter 打开文件选择器，从项目目录进入 manual-examples → softmax：
+F:\设计\快速项目\acagemm原型\manual-examples\softmax
+用 Space 分别勾选 run.py 和 oracle.py，通过 Tab 聚焦“确认添加”，Enter 应用。独立基线栏也可直接选择 oracle.py 后 Enter 绑定。文件由系统复制至受管 Mission 工作区。
+
+任务与素材
+算子名称：row_softmax（自定义输入）
+目标：持续优化
+语言：PyTorch / pytorch-python
+目标硬件：NVIDIA GPU / nvidia-gpu
+目标架构：sm86（已查询当前 NVIDIA 设备为 RTX 3060 Laptop GPU，compute capability 8.6）
+独立基线：oracle.py
+
+张量与语义
+输入：x，float32，二维，维度依次 M、N，contiguous。
+输出：out，float32，二维，维度依次 M、N，contiguous。
+数学定义：out[m,n] = exp(x[m,n] - max_j x[m,j]) / sum_j exp(x[m,j] - max_k x[m,k])，沿最后一维 N 归一化。
+约束：不修改输入；每次返回新的确定性结果；输出保持输入形状和 dtype；不得缓存答案、识别测试场景或导入/修改 oracle.py。
+边界：仅有限 float32 输入；M、N 均为正整数；N=1 输出全1；覆盖非对齐尺寸。不声明空张量和 NaN/Inf 支持。
+注意：不要直接套用 softmax 模板的空张量边界；本次固定素材只覆盖正尺寸。
+
+测试与性能
+随机种子：10409（与 oracle.py 保持一致）
+正确性用例：24
+覆盖分类：minimal,representative,boundary,ragged（四类全部勾选）
+atol：0.001
+rtol：0.001
+float32 专属容差：留空，继承上述容差
+余弦误差上限：1e-5
+性能场景（通过添加 Shape 配置）：
+primary：M=512，N=2048，设为主场景
+small：M=16，N=64
+boundary：M=127，N=1025
+测量档位：标准（预热50，测量200，收敛容差0.02，最多8次）
+Mission 时间预算：3600000 毫秒（1小时，为手工观察预留时间；原任务/轮次预算规则仍生效）
+提交动作：仅生成候选
+
+正确性素材矩阵：minimal=1×1，representative=32×256，boundary=2×4097，ragged=7×33。
+每类含6种数据：随机、全零、常数、正负交替、大动态范围、近零，共24例。
+性能基线是 torch.softmax；独立正确性参考使用 float64 logsumexp。run.py 为减最大值、exp、求和、相除的初始实现。
+
+手工迭代
+1. 确认提交：启动候选生成，等待候选冻结。
+2. T：把冻结候选提交测试队列；等待终态。
+3. F：接收测试结果，查看正确性、各场景延迟、Gate 和是否采纳。
+4. R：将反馈用于下一轮生成，再重复 T → F → R。
+5. I：查看历史与评价；在历史面板 E 导出当前查看的数据；K 查看实际经验检索及来源。
+6. 正确但无收益、测试失败、正确且采纳应分别记录；不要把生成完成当成优化成功。
+当前 Accept Gate 的性能判断以 primary 为主，small/boundary 仍要查看是否退化。
+持续优化不承诺首次生成就超过 PyTorch 基线。此任务是功能体验，不是无历史经验的冷启动实验；更换 Mission 名称不会隔离记忆。
+预算耗尽后按面板提示使用 A 创建新尝试，保留原任务轨迹。Q 会停止本 TUI 拥有的本地 Runtime。
+
+准备验证范围
+源文件由现有 OP09 buildTask 原样生成；准备过程不调用模型、不运行 GPU 优化、不创建或启动 Mission。

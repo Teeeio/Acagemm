@@ -36,6 +36,9 @@ assert.equal(parseAgentResult([{
 assert.equal(parseAgentResult([{ type: 'item.completed', item: { type: 'agent_message', text: 'plain analysis' } }]).candidates.length, 0);
 
 const root = await mkdtemp(path.join(os.tmpdir(), 'operator-codex-'));
+// A run's isolated home is seeded with the provider credential taken from the host Codex home.
+// Point that at a fixture so the developer's real credential is never read or copied.
+process.env.CODEX_HOME = path.join(root, 'host-codex-home');
 const execFileAsync = promisify(execFile);
 await execFileAsync('git', ['init'], { cwd: root });
 await execFileAsync('git', ['config', 'user.name', 'Codex Runtime Test'], { cwd: root });
@@ -76,6 +79,10 @@ const spawnImpl = (command, args, options) => {
 let cleanupOk = false;
 try {
   const client = createCodexClient({ command: 'codex-test', bridgeDir: path.join(root, 'bridge'), execFileImpl, spawnImpl });
+  for (const [executionDeadlineAt, code] of [[new Date(Date.now() - 1).toISOString(), 'AGENT_EXECUTION_DEADLINE_EXPIRED'], ['not-a-deadline', 'AGENT_EXECUTION_DEADLINE_INVALID']]) {
+    await assert.rejects(client.start({ runId: 'codex_INVALID_DEADLINE', missionId: 'MIS_TEST', workspace: root, goal: 'must not start', executionDeadlineAt }), { code });
+  }
+  assert.equal(spawnCalls.length, 0, 'invalid/expired original deadline must refuse provider startup');
   const descriptor = await client.describe();
   assert.equal(descriptor.installed, true);
   assert.equal(descriptor.loggedIn, true);
@@ -141,6 +148,65 @@ try {
   assert.ok(jobInvocation.arguments.includes('--json'));
   assert.ok(await removeTreeEventually(jobBridgeDir), 'job bridge directory should be removable after the run settles');
 
+  // Inject only the existing Job port, with its original ready/receipt clock.
+  // These fixtures check adapter projection; they are not native timing evidence.
+  for (const prior of ['none', 'success', 'typed', 'explicit', 'foreign', 'ownerLost']) {
+    const executionDeadlineAt = new Date(Date.now() + 60000).toISOString();
+    let invocation, resolveReceipt;
+    const deadlineClient = createCodexClient({ platform: 'win32', useJobObject: true,
+      command: 'C:\\tools\\codex.exe', bridgeDir: path.join(root, 'bridge', 'deadline-' + prior), execFileImpl,
+      spawnJobObjectProcessImpl: async jobOptions => {
+        invocation = jobOptions;
+        const helper = new EventEmitter(); helper.pid = 4321;
+        const ready = { jobName: jobOptions.jobName, pid: 8765, helperPid: helper.pid,
+          startedAt: new Date().toISOString(), executionDeadlineAt };
+        return { helper, helperPid: helper.pid, jobName: ready.jobName, started: Promise.resolve(ready),
+          result: new Promise(resolve => { resolveReceipt = resolve; }),
+          terminate: async () => { resolveReceipt(makeReceipt()); return { terminated: true }; } };
+      },
+    });
+    const makeReceipt = () => ({ jobName: invocation.jobName, pid: 8765, exitCode: 1,
+      executionDeadlineAt: prior === 'foreign' ? new Date(Date.parse(executionDeadlineAt) + 1000).toISOString() : executionDeadlineAt,
+      completedAt: new Date(Date.parse(executionDeadlineAt) + 2).toISOString(), release: 'confirmed',
+      deadlineCancellation: prior === 'ownerLost' ? null : { reason: 'budget_exceeded', deadlineAt: executionDeadlineAt,
+        triggeredAt: new Date(Date.parse(executionDeadlineAt) + 1).toISOString() },
+      releaseProof: { confirmed: true, activeProcessCount: 0, deadlineExceeded: prior !== 'ownerLost', ownerLost: prior === 'ownerLost' } });
+    const runId = 'codex_DEADLINE_' + prior;
+    const started = await deadlineClient.start({ runId, missionId: 'MIS_DEADLINE', goal: 'fixture', workspace: root, executionDeadlineAt });
+    assert.equal(invocation.executionDeadlineAt, executionDeadlineAt);
+    assert.equal(started.process.executionDeadlineAt, executionDeadlineAt);
+    if (prior === 'typed') invocation.onStdout(JSON.stringify({ type: 'turn.failed', error: { message: 'provider capacity reached' } }) + '\n');
+    if (prior === 'success') invocation.onStdout(JSON.stringify({ type: 'turn.completed' }) + '\n');
+    if (prior === 'explicit') await deadlineClient.cancel(runId, { reason: 'user' });
+    else resolveReceipt(makeReceipt());
+    let final;
+    for (let attempt = 0; attempt < 100; attempt += 1) {
+      final = await deadlineClient.readRun(runId);
+      if (final.resourceRelease?.confirmed || final.error?.code === 'CODEX_JOB_PROTOCOL_INVALID') break;
+      await new Promise(resolve => setTimeout(resolve, 20));
+    }
+    assert.equal(final.executionDeadlineAt, executionDeadlineAt);
+    if (prior === 'foreign') {
+      assert.equal(final.resourceRelease.confirmed, false);
+      assert.equal(final.error.code, 'CODEX_JOB_PROTOCOL_INVALID');
+      assert.equal(final.resourceRelease.code, 'CODEX_EXECUTION_OWNER_UNAVAILABLE', 'read-only owner-loss projection retains quarantine');
+      assert.equal(final.diagnostics?.cancellation, undefined);
+    } else {
+      assert.equal(final.resourceRelease.confirmed, true);
+      if (prior === 'none' || prior === 'success') {
+        assert.equal(final.status, prior === 'success' ? 'completed' : 'cancelled');
+        assert.equal(final.cancelReason, 'budget_exceeded');
+        assert.equal(final.diagnostics.cancellation.context.trigger, 'budget_exceeded');
+        assert.equal(final.diagnostics.cancellation.context.triggeredAt, makeReceipt().deadlineCancellation.triggeredAt);
+        assert.equal(final.error, null);
+      } else {
+        assert.equal(final.diagnostics?.cancellation, undefined);
+        if (prior === 'explicit') { assert.equal(final.status, 'cancelled'); assert.equal(final.cancelReason, 'user'); }
+        else { assert.equal(final.status, 'failed'); assert.ok(final.primaryFailure); }
+      }
+    }
+  }
+
   await client.start({ runId: 'codex_RESUME', missionId: 'MIS_TEST', goal: 'continue operator', workspace: root, resumeThreadId: 'thread-test' });
   await new Promise((resolve) => setTimeout(resolve, 150));
   assert.deepEqual(spawnCalls[1].args, ['exec', '--ignore-user-config', 'resume', '--json', '--sandbox', 'workspace-write', ...expectedWindowsSandboxArgs, 'thread-test', '-']);
@@ -188,7 +254,9 @@ try {
   const experienceStore = emptyExperienceStore();
   appendExperience(experienceStore, { projectId: mission.projectId, title: 'Tail handling', content: 'Check the tail before vectorizing.', author: 'engineer' }, { id: 'human-tail', now: '2026-09-07T00:00:00.000Z' });
   const experienceContext = retrieveExperienceContext(experienceStore, { projectId: mission.projectId, missionId: mission.id, roundId: 'MIS_RUNTIME:round:1' }, { now: '2026-09-07T00:00:01.000Z' });
-  state.iterationStats = { roundBudget: { roundId: experienceContext.roundId }, roundExperience: experienceContext };
+  const roundStartedAt = Date.now();
+  state.iterationStats = { roundBudget: { roundId: experienceContext.roundId, roundNumber: 1, status: 'active', budgetMs: 900000,
+    startedAt: new Date(roundStartedAt).toISOString(), deadlineAt: new Date(roundStartedAt + 900000).toISOString() }, roundExperience: experienceContext };
   await assert.rejects(runtime.startRun({ state, mission: { ...mission, projectId: 'different-project' }, goal: 'reject foreign context', workspace: root, experienceContext }), { code: 'EXPERIENCE_CONTEXT_INVALID' });
   await runtime.startRun({ state, mission, goal: 'inspect operator', workspace: root, experienceContext });
   // Boundary mode keeps Codex's structured edit surface by default. The MVP
@@ -255,12 +323,36 @@ try {
       eventText: (event) => event.item?.text || '',
     },
   });
-  const diffState = { activeMissionId: 'MIS_DIFF', runtimeEvents: [], candidateEvaluations: [], stage: 'diagnosis', patchApplied: false, agent: { status: 'running', runtimeKind: 'codex-cli', runId: 'codex_DIFF', messages: [], toolCalls: [], artifacts: [] } };
+  const diffState = { activeMissionId: 'MIS_DIFF', runtimeEvents: [], candidateEvaluations: [], stage: 'diagnosis', patchApplied: false, agent: { status: 'running', runtimeKind: 'codex-cli', runId: 'codex_DIFF', resumeThreadId: 'thread-diff', resumeSourceRunId: 'codex_PRIOR', messages: [], toolCalls: [], artifacts: [] } };
   const diffProjected = await diffRuntime.projectState(diffState);
   assert.equal(diffProjected.state.stage, 'candidate', JSON.stringify({ agent: diffProjected.state.agent, candidates: diffProjected.state.candidateEvaluations }, null, 2));
   assert.equal(diffProjected.state.agent.candidateValidation.code, 'CODEX_CANDIDATE_DIFF_VERIFIED');
   assert.equal(diffProjected.state.candidateEvaluations[0].files, 'kernel.cu');
   assert.match(diffProjected.state.candidateEvaluations[0].patchDigest, /^sha256:[a-f0-9]{64}$/);
+  assert.ok(diffProjected.state.runtimeEvents.some(event => event.type === 'codex.run_resumed'
+    && event.payload.runId === 'codex_DIFF' && event.payload.sourceRunId === 'codex_PRIOR'),
+  'resume is reported only after the actual stream identity matches');
+
+  const resumeFailureRuntime = createAgentRuntime({ mode: 'codex-cli', codexWorkspace: root,
+    codexClient: {
+      describe: async () => ({ installed: true, loggedIn: true, version: 'codex-cli delegated' }),
+      readRun: async () => ({ runId: 'codex_RESUME_FAILED', status: 'failed', workspace: root,
+        resourceRelease: { confirmed: true }, completedAt: new Date().toISOString(),
+        error: { code: 'AGENT_SESSION_RESUME_MISMATCH', message: 'Unexpected resumed session' } }),
+      readEvents: async () => [{ type: 'item.completed', item: { type: 'agent_message',
+        text: JSON.stringify({ candidates: [{ title: 'Must not salvage', files: ['kernel.cu'] }] }) } }],
+      eventText: event => event.item?.text || '',
+    } });
+  const resumeFailureState = { activeMissionId: 'MIS_RESUME_FAILED', missions: [{ id: 'MIS_RESUME_FAILED' }],
+    runtimeEvents: [], candidateEvaluations: [], stage: 'diagnosis', iterationStats: { loopStatus: 'running' },
+    agent: { missionId: 'MIS_RESUME_FAILED', status: 'running', runtimeKind: 'codex-cli', runId: 'codex_RESUME_FAILED',
+      resumeThreadId: 'original-session', messages: [], toolCalls: [], artifacts: [] } };
+  const pausedResume = await resumeFailureRuntime.projectState(resumeFailureState);
+  assert.equal(pausedResume.state.missionPaused, true);
+  assert.equal(pausedResume.state.missions[0].missionPaused, true);
+  assert.equal(pausedResume.state.iterationStats.loopStatusReason, 'agent_session_resume_failed');
+  assert.equal(pausedResume.state.agent.primaryFailure.code, 'AGENT_SESSION_RESUME_MISMATCH');
+  assert.equal(pausedResume.state.candidateEvaluations.length, 0, 'failed resume must not salvage a candidate from prose');
 
   const cancelledCandidateRuntime = createAgentRuntime({
     mode: 'codex-cli',

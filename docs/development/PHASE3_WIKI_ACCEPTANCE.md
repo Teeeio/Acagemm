@@ -15,6 +15,20 @@ Phase 3 的**软件批次**已完成：KernelWiki 固定源导入、确定性选
 「无经验 / 仅本地经验 / 本地+已审查 Wiki」三条件的**策略收益仍待验证**，因此本批
 **不宣称性能收益，也不宣称发布能力**（`publishable=false`）。
 
+> **2026-09-16 后续补充（原软件批次结论不变）**：三条件的**策略收益仍不构成已验证的性能结论**
+> （n=3，契约明文禁止显著性/因果/N20 声明），但九个 slot 的受控实机研究**已经跑完**，不再是
+> 「待运行」状态。权威记录见
+> [`evidence/experience-study-20260915/status.json`](evidence/experience-study-20260915/status.json)
+> 的 `r8DirectAcceptance`（源 `69747e12`，九 slot 全部 `full_success` 且可比，19/19 模型观测，
+> 独立产物核验通过，`strictN20Passed=false`）。描述性排序（候选 `latency p50` 均值，primary /
+> small，越低越好）：facts-only −17.9% / −9.7%，local-only −28.4% / −22.5%，
+> local-and-wiki −31.4% / −35.6%，两个 profile 上排序一致。该批次**不要重跑**；运行入口、注意事项
+> 与全套数字见 [`../../scripts/run-experience-condition-study.md`](../../scripts/run-experience-condition-study.md)。
+> ⚠️ **这组数字不能用来判断「本地经验 vs Wiki 哪个更好」**：契约固定每个 slot 是全新隔离的
+> project/store/mission 且不跨调用传递经验，**本地经验库每次都从零开始**（研究测的是冷启动区间）；
+> Wiki 侧是他人整理、从未针对这些任务做过查询优化的索引，且 54 条里只有 2 条已审查单元够得着。
+> 两侧都弱，且弱的方向不同。
+
 旧实机结论（严格 N20 20/20 等）**只对冻结源 `21c6d7868bd3c5aa74dfcc098f87e3ad4236f948`
 及其固定矩阵有效**，不能被读作新生产版本的证据，也不能因为工作树 git clean 或无生产变更
 就当成新 HEAD 的实机结论。
@@ -72,6 +86,13 @@ node scripts/import-kernel-wiki.mjs --source PATH --commit HEX --out NEWFILE [--
 
 ### 4.2 HTTP：经生产 API 导入（唯一写入口）
 
+> **运维前提（默认行为，容易漏）**：Runtime 不设 `OPERATOR_EXPERIENCE_CONDITION` 时走的就是
+> 未改动的 D 选择（本地 + Wiki），所以**通道默认是开的**；但 Wiki 单元只能靠下面这次显式导入
+> 进入某个项目的经验库——**服务启动不会自动导入**，真实运行的默认库是空的。库为空时选择器每轮
+> 选中 0 条 Wiki 记录，注入内容与「仅本地」无异，而 selection sidecar **仍会如实记为
+> `local-and-wiki`**。也就是说「装了没用」和「根本没装」在留存证据上长得一样：准备开始真实使用
+> 之前先把这个快照导入到该项目，否则收集到的数据回答不了 Wiki 到底该保留还是移除。
+
 CLI 生成的文件由操作者导入到隔离 Runtime 的生产 API：
 
 ```http
@@ -127,11 +148,16 @@ POST /api/projects/:projectId/experiences/import-kernel-wiki
   [`run-diagnostics-20260914/acceptance.json`](evidence/run-diagnostics-20260914/acceptance.json)、
   [`closeout-20260915/closeout.json`](evidence/closeout-20260915/closeout.json)
 
-## 7. 后续方向：三条件开发验收（上游未启动）
+## 7. 三条件开发验收（**2026-09-16 已完成**，结果见 §1 日期补充）
 
-下一步是**受控的三条件开发验收**，用于回答「审查过的 Wiki 是否带来可测收益」：
-无经验（no experience）/ 仅本地经验（local experience）/ 本地经验 + 已审查 Wiki
-（local plus reviewed Wiki）。
+受控三条件是：无经验（facts-only）/ 仅本地经验（local-only）/ 本地经验 + 已审查 Wiki
+（local-and-wiki）。**该批次已在 2026-09-16 跑完九个 slot**，权威记录、描述性数字与
+「不能据此判断两个知识源优劣」的原因见 §1 的日期补充与
+[`../../scripts/run-experience-condition-study.md`](../../scripts/run-experience-condition-study.md)。
+九个 slot 是探索性比较（每条件 3 个），**不是 N20，也不作显著性或因果结论**，因此 Phase 3
+的正式表述仍停在「软件已验收、收益**未验证**」。
+
+若将来要重做或扩展这类比较，下列约束继续有效：
 
 - 三个条件必须使用**相同的工作负载、相同的任务预算与相同的 Profile/矩阵**；
   样本量、批次划分与是否启动由上游决定，本文件与实现者**不自行选定样本量，也不启动实验**。
@@ -139,4 +165,8 @@ POST /api/projects/:projectId/experiences/import-kernel-wiki
   什么，不证明外部服务收到或遵守）。
 - 结果按既有 `REAL_GPU_REGRESSION.md` 规则记录：同一完整配置指纹才可合并成 N，
   失败/unknown 保留在分母，`unknown` 模型绝不回填，旧 N20 不重新入池。
-- 三条件未完成前，Phase 3 只按「软件已验收、收益待验证」表述。
+
+**真实使用中的采样计划（用户 2026-09-21 决定）**：Wiki 通道**暂时保留**——不删、也不投入针对性
+优化；等系统做到真实可用、在日常真实算子优化中收集到量化数据后，再决定保留 / 针对优化 / 去除。
+在此之前按「无决定性证据即假设其有用」处理。该计划成立的前提是上一条运维前提：**库里真的装了
+快照**，否则采到的数据在证据上无法区分「没用」与「没装」。

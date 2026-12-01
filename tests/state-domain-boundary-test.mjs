@@ -8,13 +8,13 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const read = (relative) => readFile(path.join(root, relative), 'utf8');
 const pureRoots = [
   'accept-gate', 'operator-test-evidence', 'mission-objective', 'evidence-state',
-  'state-identifiers', 'runtime-events', 'iteration-loop',
+  'state-identifiers', 'runtime-events', 'iteration-loop', 'iteration-trace', 'iteration-evaluation',
   'mission-state-shapes', 'mission-project-state', 'knowledge-state',
   'state-reference-data', 'state-initialization', 'state-reference-runtime',
-  'execution-package-contract', 'cancellation-contract', 'experience-contract',
+  'execution-package-contract', 'cancellation-contract', 'experience-contract', 'pending-test-contract', 'pending-feedback', 'pending-attempt',
   'candidate-generation/prompt', 'candidate-generation/admission',
 ].map((name) => 'client-runtime/' + name + '.mjs');
-const forbidden = /(?:^|\/)(?:state-store|state-workspace|state-snapshot-storage|storage-paths|state-repository|command-journal|execution-package-store|experience-repository|operator-test-tool|workspace-manager|agent-runtime|local-server|operator-test-queue|local-c500-service-client|claude-client|codex-client)\.mjs$|(?:^|\/)(?:server|tools)\//;
+const forbidden = /(?:^|\/)(?:state-store|state-workspace|state-snapshot-storage|iteration-trace-store|storage-paths|state-repository|command-journal|execution-package-store|experience-repository|operator-test-tool|workspace-manager|agent-runtime|local-server|operator-test-queue|local-c500-service-client|claude-client|codex-client)\.mjs$|(?:^|\/)(?:server|tools)\//;
 const allowedBuiltins = new Set(['node:crypto', 'node:path']);
 
 // Parse static ESM with Node itself, without linking or evaluating modules.
@@ -167,8 +167,13 @@ const initial = createStateInitialization(domain);
 assert.equal(Object.isFrozen(initial), true);
 const product = initial.createProductState();
 const anotherProduct = initial.createProductState();
-product.agent.messages[0].title = 'isolated';
-assert.notEqual(anotherProduct.agent.messages[0].title, 'isolated');
+assert.deepEqual(product.missions, []);
+assert.equal(product.activeMissionId, null);
+assert.deepEqual(product.testMatrix.environments, []);
+assert.equal(product.currentBest.candidateId, null);
+assert.deepEqual(product.agent.artifacts, []);
+product.agent.messages.push({ title: 'isolated' });
+assert.deepEqual(anotherProduct.agent.messages, []);
 product.schemaVersion = 99;
 product.stateVersion = 'invalid-version';
 product.commandJournalSeq = 'invalid-sequence';
@@ -177,7 +182,20 @@ assert.equal(product.schemaVersion, 99, 'incoming snapshot schema policy belongs
 assert.equal(product.stateVersion, 'invalid-version');
 assert.equal(product.commandJournalSeq, 'invalid-sequence');
 
-const emptyId = initial.createProductState();
+assert.deepEqual(product.missions, [], 'normalization must not resurrect a deleted/empty Mission list');
+const probeGoal = initial.createSeedState();
+probeGoal.agent.goal = 'OPERATOR_STUDIO_CODEX_OK';
+probeGoal.missions[0].goal = probeGoal.agent.goal;
+const originalIds = probeGoal.missions.map(m => m.id);
+domain.normalizeMissionState(probeGoal);
+assert.deepEqual(probeGoal.missions.map(m => m.id), originalIds, 'goal text must never create or select a template');
+assert.deepEqual(probeGoal.missions[0].hardware, ['C550', 'CUDA'], 'existing explicit C550 Missions remain intact');
+const legacy = { agent: { missionId: 'MIS_LEGACY', goal: 'legacy user work' }, repository: 'legacy-source', hardware: ['nvidia-gpu'] };
+domain.normalizeMissionState(legacy);
+assert.equal(legacy.missions[0].id, 'MIS_LEGACY');
+assert.equal(legacy.missions[0].repository, 'legacy-source');
+assert.deepEqual(legacy.missions[0].result, { value: '—', improvement: '—' }, 'migration cannot invent a measured result');
+const emptyId = initial.createSeedState();
 emptyId.activeMissionId = '';
 emptyId.missions[0].id = '';
 domain.normalizeMissionState(emptyId);
@@ -195,6 +213,7 @@ const selectedMission = domainState.missions.find((mission) => mission.id === do
 assert.equal(selectedMission.sourceRoot, path.join(virtualRoot, 'strict-sources', selectedMission.id));
 assert.deepEqual(sourceQueries.at(-1), [selectedMission.id, newProject.repository, newProject.root]);
 assert.equal(domainState.missionBudgetMs, 7200000);
+assert.deepEqual(domainState.agent.artifacts, [], 'creation is not a knowledge retrieval or context capture');
 domainState.agent.runId = 'old-run';
 domainState.runHistory = Array.from({ length: 22 }, (_, index) => ({ runId: 'history-' + index }));
 domainState.currentBest = { candidateId: 'stable-best', verified: true };

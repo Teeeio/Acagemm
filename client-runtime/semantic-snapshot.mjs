@@ -13,6 +13,13 @@ const deepFreeze = (value) => {
 
 const normalizeText = (value) => String(value ?? '').trim();
 
+// Hash executable reference bytes, never a display label or source URL.
+export const semanticSourceDigest = (source) => typeof source === 'string' && source.trim()
+  ? `sha256:${createHash('sha256').update(source, 'utf8').digest('hex')}`
+  : null;
+const missionReferenceDigest = (mission) => semanticSourceDigest(mission.baseline?.oracleRunPy
+  || mission.baseline?.materializer?.result?.runPy);
+
 const normalizeList = (value) => Array.isArray(value)
   ? value.map((item) => typeof item === 'string' ? item.trim() : clone(item)).filter((item) => item !== '' && item != null)
   : [];
@@ -53,6 +60,7 @@ const defaultSemanticContract = (mission = {}, draft = {}) => ({
 
 const defaultCorrectnessContract = (mission = {}, draft = {}) => ({
   testSpec: clone(draft.testSpec || mission.testMatrix?.testSpec || null),
+  ...(missionReferenceDigest(mission) ? { oracleDigest: missionReferenceDigest(mission) } : {}),
   invariants: normalizeList(draft.invariants || mission.operatorProfile?.correctnessRequirements),
   requiredCategories: normalizeList(draft.requiredCategories || mission.testMatrix?.testSpec?.correctness?.requiredCategories),
   uncovered: normalizeList(draft.uncovered),
@@ -60,6 +68,7 @@ const defaultCorrectnessContract = (mission = {}, draft = {}) => ({
 
 const defaultBenchmarkContract = (mission = {}, draft = {}) => ({
   testSpec: clone(draft.testSpec || mission.testMatrix?.testSpec?.benchmark || null),
+  ...(missionReferenceDigest(mission) ? { baselineDigest: missionReferenceDigest(mission) } : {}),
   profiles: clone(draft.profiles || mission.testMatrix?.benchmarkProfiles || []),
   primaryProfile: draft.primaryProfile || mission.testMatrix?.testSpec?.benchmark?.primaryProfile || null,
   environments: normalizeList(draft.environments || mission.testMatrix?.environments || mission.hardware),
@@ -82,6 +91,8 @@ export const normalizeSemanticSnapshot = (input = {}) => {
   const existing = source.snapshot && typeof source.snapshot === 'object' ? source.snapshot : source;
   const version = Number.isInteger(existing.version) && existing.version > 0 ? existing.version : 1;
   const status = SEMANTIC_SNAPSHOT_STATUSES.includes(existing.status) ? existing.status : 'draft';
+  // Later Mission imports must not backfill a previously frozen contract.
+  const referenceMission = ['frozen', 'superseded'].includes(status) ? {} : mission;
   return {
     schemaVersion: SEMANTIC_SNAPSHOT_SCHEMA,
     snapshotId: normalizeText(existing.snapshotId || source.snapshotId) || null,
@@ -94,11 +105,11 @@ export const normalizeSemanticSnapshot = (input = {}) => {
       ...clone(existing.semanticContract || {}),
     },
     correctnessContract: {
-      ...defaultCorrectnessContract(mission, draft),
+      ...defaultCorrectnessContract({ ...mission, baseline: referenceMission.baseline }, draft),
       ...clone(existing.correctnessContract || {}),
     },
     benchmarkContract: {
-      ...defaultBenchmarkContract(mission, draft),
+      ...defaultBenchmarkContract({ ...mission, baseline: referenceMission.baseline }, draft),
       ...clone(existing.benchmarkContract || {}),
     },
     sources: normalizeList(existing.sources || source.sources),
@@ -187,16 +198,29 @@ export const freezeSemanticSnapshot = (snapshot, { now = new Date().toISOString(
 
 export const semanticSnapshotReady = (snapshot) => semanticSnapshotIssues(snapshot).length === 0;
 
+// The same canonical hash the binding records, exported so a consumer can recompute
+// the digest of *its own* copy of the test spec instead of trusting the binding's
+// self-report. A binding that only ever gets compared with itself proves nothing
+// about which contract the run actually executed.
+export const semanticTestSpecDigest = (testSpec) => testSpec
+  ? `sha256:${createHash('sha256').update(canonicalSemanticJson(testSpec)).digest('hex')}`
+  : null;
+
 export const createSemanticTaskBinding = (snapshot, { testSpec = null, oracleDigest = null, baselineDigest = null, ...extra } = {}) => {
   const normalized = assertSemanticSnapshot(snapshot, { requireFrozen: true });
-  return {
+  const binding = {
     semanticSnapshotId: normalized.snapshotId,
     semanticDigest: normalized.digest || semanticSnapshotDigest(normalized),
-    testSpecDigest: testSpec ? `sha256:${createHash('sha256').update(canonicalSemanticJson(testSpec)).digest('hex')}` : null,
+    testSpecDigest: semanticTestSpecDigest(testSpec),
     oracleDigest: oracleDigest || null,
     baselineDigest: baselineDigest || null,
     ...clone(extra),
   };
+  assertSemanticTaskBinding(binding, normalized, {
+    oracleDigest: normalized.correctnessContract.oracleDigest,
+    baselineDigest: normalized.benchmarkContract.baselineDigest,
+  });
+  return binding;
 };
 
 export const assertSemanticTaskBinding = (binding, snapshot, expected = {}) => {

@@ -1,9 +1,8 @@
 import { agentProfiles, capabilityRegistry } from './state-reference-data.mjs';
-import { createIdleAgent, createAwaitingAgent, createResearchAgentState, createIterationStats } from './mission-state-shapes.mjs';
+import { createAwaitingAgent, createResearchAgentState, createIterationStats } from './mission-state-shapes.mjs';
 import { createBaselineRequirementState } from './evidence-state.mjs';
 import { normalizeMissionObjective } from './mission-objective.mjs';
 import { emptyTokenUsage } from './token-usage.mjs';
-import { MLA_OPTIMIZATION_TEST_GOAL } from './mission-intent.mjs';
 
 export const createStateInitialization = ({ createMissionDomainState } = {}) => {
   if (typeof createMissionDomainState !== 'function') throw new TypeError('State initialization requires a Mission domain factory.');
@@ -64,67 +63,20 @@ export const createStateInitialization = ({ createMissionDomainState } = {}) => 
     };
   };
   const createProductState = () => {
-    const fixture = createSeedState();
-    const missionId = 'MIS_01JH7R';
-    const goal = MLA_OPTIMIZATION_TEST_GOAL;
-    const agent = {
-      ...createIdleAgent(missionId, goal),
-      phase: '等待启动实际优化任务',
-      messages: [{ id: `agent-ready-${missionId}`, phase: 'Mission', status: 'ready', title: '实际优化测试例已就绪', detail: '任务已固定算子、Shape、目标硬件、指标、测试矩阵和 Accept Gate。', time: '刚刚' }],
-      artifacts: [],
-      toolCalls: [],
-    };
-    const domain = createMissionDomainState(missionId, 'diagnosis');
-    const mission = {
-      id: missionId,
-      ...domain,
-      title: 'MLA Paged KV Cache',
-      goal,
-      repository: 'mla-kernels',
-      hardware: ['C550', 'CUDA'],
-      metric: 'latency p50',
-      stage: 'diagnosis',
-      status: 'ready',
-      updatedLabel: 'new',
-      result: { value: '—', improvement: '—' },
-      patchApplied: false,
-      benchmark: { status: 'idle', progress: 0, runId: null, testTaskId: null, startedAt: null, completedAt: null, durationMs: 0, logs: [], result: null },
-      agent,
-      knowledgeDrafts: [],
-      candidateEvaluations: [],
-      failureRecords: [],
-      publishedAssets: [],
-      knowledgeReferences: [],
-      runtimeEvents: [],
-      auditEvents: [],
-      currentBest: { candidateId: null, version: null, value: '—', improvement: '—', status: 'empty' },
-      baseline: createBaselineRequirementState(),
-    };
     return {
-      ...fixture,
-      stage: mission.stage,
-      patchApplied: false,
-      agent: structuredClone(agent),
-      activeMissionId: missionId,
-      missions: [mission],
-      runtimeEvents: [],
-      benchmark: structuredClone(mission.benchmark),
-      testMatrix: structuredClone(mission.testMatrix),
-      knowledgeDrafts: [],
-      candidateEvaluations: [],
-      failureRecords: [],
-      publishedAssets: [],
-      knowledgeMaintenance: structuredClone(mission.knowledgeMaintenance),
-      decisionReview: structuredClone(mission.decisionReview),
-      workflowRecovery: structuredClone(mission.workflowRecovery),
-      currentBest: { candidateId: null, version: null, value: '—', improvement: '—', status: 'empty' },
-      runHistory: [],
-      knowledgeReferences: [],
+      ...createMissionDomainState(null),
+      schemaVersion: 7,
+      stateVersion: 0,
+      commandJournalSeq: 0,
+      updatedAt: new Date().toISOString(),
+      activeMissionId: null,
+      missions: [],
+      activeProjectId: null,
+      projects: [],
+      agentProfiles: structuredClone(agentProfiles),
+      capabilityRegistry: structuredClone(capabilityRegistry),
+      workspace: 'Operator Studio',
       unreadCount: 0,
-      auditEvents: [],
-      researchNotes: [],
-      researchAgent: createResearchAgentState(),
-      iterationStats: createIterationStats(),
     };
   };
 

@@ -1,5 +1,15 @@
 # Experience Service
 
+## Internal application annotations (P4)
+
+recordVerifiedAnnotation(input,{allowedProjectIds?}) and
+inspectVerifiedAnnotation(input,{allowedProjectIds?}) are application-only ports,
+never HTTP actions. P1 appendVerifiedExperienceAnnotation runs in existing
+repository transaction; inspect uses clone, no write. Caller must verify original
+execution first. Body flags/manual annotations grant no authority. Exact canonical
+retry reuses even archived record, conflicting content is409; ACL rechecked.
+
+
 ## Purpose
 
 把经验领域规则接到注入的 repository、时钟和 ID 端口，供既有应用流程记录/查询经验。它不是第二条 workflow，也不会触发 Agent 或测试。
@@ -19,6 +29,7 @@
 | `create(input)` | 人工经验字段 | `{experience,created:true}` |
 | `update(id,patch,options)` | options: projectId、expectedVersion | `{experience,created:false}`，追加版本 |
 | `recordObservation(input)` | 执行经验与绑定 evidence | `{experience,created}`；同证据重试 false |
+| `inspectObservation(input)` | 已冻结的同一观察输入 | `{status:'absent'}` 或 `{status:'recorded',experience}`；只读恢复查询 |
 | `retrieve(query)` | projectId、missionId、roundId、scope?、limit?、versions?、allowedProjectIds? | 递归冻结 context |
 | `retrieveWithSelection(query)` | 同 retrieve | `{context,selection}`：同一遍历产出的 context 与审计选择清单 |
 | `importKernelWiki(snapshot,{projectId,author})` | 冻结的 KernelWiki 导入快照与作者 | 纯 apply 的结果 `{created,updated,unchanged,records,sourceCommit,snapshotDigest}` |
@@ -34,6 +45,8 @@
 `selectionMetadata` 只能经 `importKernelWiki` 写入。通用 `create`/`update` 显式拒绝该字段（`EXPERIENCE_INVALID`，400），且拒绝发生在进入事务之前——被拒的写入既不追加记录也不产生新版本，执行观察同样不接受它。导入路径在同一个事务内直接调用纯 apply，不受该拦截影响。
 
 recordObservation 的包、环境、验收和 Candidate 摘要必须来自上游已绑定执行结果。本模块仅验证字段一致性，不证明这些值真实。人工与执行分别固定 guidance/observation；人工内容不接收 verification，执行内容只允许追加状态修订。
+
+`inspectObservation` 在同一存储串行队列中查询，等待本进程尚未完成的写入后才能返回 absent。它在独立草稿上复用 append 的证据键和内容冲突规则，事务自身不变更原库、不创建文件、不推进 revision；已归档或失效的记录不会被恢复为 active。损坏、读取失败或冲突原样报错，不能据此重写。服务不提供跨进程锁。
 
 ## Outputs / Invariants
 
@@ -66,3 +79,60 @@ const context = await service.retrieve({ projectId, missionId, roundId,
 ## Change Checklist / Known Limitations
 
 API/端口/错误/schema 变化同步领域和 repository 契约、调用者及测试。不提供租户认证、向量排序、语义冲突检测、跨文件事务或 Agent 提示词拼装；状态与版本冲突是显式字段/乐观锁规则。所有语言、工具链和 GPU 发布验收仍由原有执行包与 Gate 约束。
+
+
+## Unified maintenance extensions (P2)
+
+Optional constructor verifySharedMaterials({record,materials}) is the only trusted
+sharing-review port. It must return explicit true synchronously, and request options
+cannot replace it. Missing review fails closed for new shared knowledge/annotations.
+Existing project-private and legacy compositions remain supported.
+recordObservation(input) and inspectObservation(input) pass that same constructor
+review port into the domain append, including shared reference-bearing observations
+and their canonical retries. Their existing one-input signatures and empty
+allowed-project list remain unchanged. Observation input, worker fields and
+request options cannot supply a reviewer or grant cross-project access. No ordinary
+HTTP observation write action is added.
+
+create(input,options?) and update(id,patch,options) accept trusted allowedProjectIds
+alongside their existing identities. Ordinary CRUD rejects selectionMetadata and
+reserved import ownership references. An imported record's existing ownership marker
+survives an evidenceRefs edit. P1 knowledgeMetadata remains permitted unverified advice.
+
+previewImport(material,{projectId,author,allowedProjectIds?}) reads one snapshot;
+applyImport(material,preview,options) rechecks and applies in one existing transaction.
+Both use the injected clock and constructor review port. No-op import does not write.
+See ../kernel-wiki-import.md for canonical material, stable source ownership and 409
+preview identity conflicts. annotateManual(input,options?) calls only P1 manual append
+with host ID/clock/access. No verified-effect writer is exposed. probe(query) aliases
+retrieveWithSelection; it creates no Mission, Agent, test, hardware probe or queue.
+Same-round freezing remains owned by the existing round service.
+
+## P4 internal writer call example
+
+These methods are on the existing createExperienceService return object. The
+constructor still injects repository/now/createId/optional verifySharedMaterials.
+Only trusted application code receives these ports; ordinary API adapters expose
+annotateManual, never recordVerifiedAnnotation. Method arguments are the P1
+annotation payload, not `{verified:true}` and not a worker result.
+
+```js
+const service=createExperienceService({repository,now,createId});
+const input={projectId,visibility:'project',title:'Knowledge usage',
+ content:'One structured original action.',scope,author:'Operator Studio execution verifier',
+ confidence:'medium',feedback:{schemaVersion:'operator-studio.knowledge-feedback/v1',
+ type:'usage',knowledge:[{id:knowledgeId,version:1}],stage:'planned',
+ reason:'Original action bound to frozen plan.',bindings:{missionId,roundId,
+ planDigest,testSpecDigest,environmentDigest,candidateId,candidateDigest,
+ acceptanceDigest,observation:{id:observationId,version:1}}}};
+const written=await service.recordVerifiedAnnotation(input,{allowedProjectIds});
+// Existing append result: {created:boolean,experience:<exact application annotation>}.
+const inspected=await service.inspectVerifiedAnnotation(input,{allowedProjectIds});
+// {status:'recorded',experience} or {status:'absent'}; inspect writes no revision.
+```
+
+The example requires the existing exact guidance and observation already in the
+repository and an upstream trusted evidence check; it grants no API caller
+permission. Current head and exact referenced version permissions are rechecked
+on write/inspect. Same canonical evidence key/content is an existing result;
+conflicting canonical content throws EXPERIENCE_EVIDENCE_CONFLICT (409).

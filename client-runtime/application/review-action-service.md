@@ -1,5 +1,9 @@
 # Review Action Service Contract
 
+Resume invokes optional injected `assertTargetReady` after confirmed resource
+release and before the durable resume command; failed qualification preserves
+paused state, candidate identity and original budgets.
+
 Owns the low-risk `/api/actions` commands for Mission resume and human decision-review request, cancel, and resolution. It delegates command idempotency, state transitions, workspace recovery, and persistence to the command registry/journal and keeps runtime/workflow guards injected.
 
 ## Public API

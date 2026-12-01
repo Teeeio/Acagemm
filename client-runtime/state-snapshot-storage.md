@@ -36,6 +36,10 @@ copied runtime entries exclude Git metadata. It creates seed/product state only
 when absent. Malformed JSON handling remains in explicit loadState recovery.
 No bootstrap work occurs merely by importing this module.
 
+Workspace bootstrap requires an actual Mission record matching the selected ID.
+An empty home, stale ID or malformed snapshot does not provision a default MLA
+workspace. Explicit reference fixture mode retains its historical initialization.
+
 ## Error contract and verification
 
 Raw filesystem errors and JSON SyntaxError propagate unchanged. The facade maps

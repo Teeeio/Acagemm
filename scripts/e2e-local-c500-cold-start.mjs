@@ -94,17 +94,35 @@ const auditAgentIsolation = async ({ runRoot: activeRunRoot, workspaceRoot }) =>
     assert.equal(isWithin(workspaceRoot, record.workspace), true, `${record.runId} workspace escaped Mission root`);
     assert.ok((record.additionalDirectories || []).every((directory) => isWithin(workspaceRoot, directory)), `${record.runId} add-dir escaped Mission root`);
     assert.ok(record.boundary, `${record.runId} has no enforced stage boundary`);
-    assert.equal(record.boundary.enforcement, 'local-shell-disabled', `${record.runId} did not disable local shell tools`);
+    // 标签必须与 codex-client.mjs 实际写出的值一致。8e6d711 把 'local-shell-disabled' 改名成
+    // 'workspace-sandbox-and-workflow-diff'（诚实版：shell 并未被关掉，只是被沙箱限制写），这条断言
+    // 当时没跟着改，从那以后每次运行都在这里失败。shell 真正关掉是可选行为
+    // （OPERATOR_CODEX_DISABLE_SHELL_TOOL，默认不开），所以这里断言的本来也不是「没有 shell」。
+    assert.equal(record.boundary.enforcement, 'workspace-sandbox-and-workflow-diff', `${record.runId} boundary enforcement label drifted from codex-client`);
     assert.equal(record.boundary.roots.workspace, record.workspace, `${record.runId} boundary cwd mismatch`);
     const events = await readFile(record.eventPath, 'utf8');
-    const eventRecords = events.split(/\r?\n/).filter(Boolean).map(JSON.parse);
-    assert.equal(eventRecords.some((event) => event.item?.type === 'command_execution'), false, `${record.runId} exposed local command execution`);
+    // 这里刻意不断言「事件流里没有本地命令」。shell 是产品自行保留的，不是被关掉的：
+    // codex-client.mjs 写明删掉 edit/apply 工具会 strand 真实运行，禁用是 opt-in
+    // （OPERATOR_CODEX_DISABLE_SHELL_TOOL，默认关闭）；8e6d711 也把边界标签改成了诚实的
+    // workspace-sandbox-and-workflow-diff。保留这段注释是因为「agent 居然执行了命令」
+    // 看起来仍然像个缺口，很容易被下一个人当成回归再加回来。
+    //
+    // 真正的边界是沙箱，不是「没有 shell」：真实运行里 materializer 会执行 python 校验它
+    // 自己生成的文件，research-acquire 会列举它被授予的只读 sources 根——都在各自根内。
+    //
+    // 诚实缺口：本块断言的是「边界被正确声明」（沙箱模式、可写/只读根、add-dir、边界 cwd、
+    // 角色专属根），不是「边界被实际执行」。执行由 Codex 沙箱负责，事件流里看不出来。
+    // 要补它得用一个已知越界的探针去实测沙箱是否拦得住，那是独立的一件事——不要以为
+    // 这里已经行为性地验证过隔离。
     const referencedRuns = [...events.matchAll(/cold-start-\d{4}-\d{2}-\d{2}T[\d-]+Z/g)].map((match) => match[0]);
     assert.ok(referencedRuns.every((name) => name === path.basename(activeRunRoot)), `${record.runId} accessed another cold-start run`);
   }
   for (const record of researchRuns.filter((entry) => entry.boundary.role === 'research-acquire')) {
     assert.equal(path.resolve(record.workspace), path.join(workspaceRoot, 'research'));
-    assert.deepEqual(record.additionalDirectories.map((directory) => path.resolve(directory)), [path.join(workspaceRoot, 'sources')]);
+    // Source Registry 只作为只读引用根下发：它不得出现在可写 add-dir 里，否则研究员能改注册表，
+    // 而 baseline 的来源权威正是从注册表建立的。
+    assert.deepEqual(record.additionalDirectories, [], 'research-acquire must not receive a writable add-dir');
+    assert.deepEqual((record.readOnlyDirectories || []).map((directory) => path.resolve(directory)), [path.join(workspaceRoot, 'sources')]);
     assert.deepEqual(Object.keys(record.boundary.roots).sort(), ['sourceRoot', 'workspace']);
     assert.equal(path.resolve(record.boundary.roots.sourceRoot), path.join(workspaceRoot, 'sources'));
   }
@@ -173,7 +191,9 @@ try {
       projectId: project.id,
       hardware: ['C550'],
       metric: 'latency p50',
-      sourcePolicy: { mode: 'agent-flexible', strictZeroSource: true, localFirst: true, allowDiscoveredSources: true, allowSemanticFallback: true },
+      // 自动联网研究默认关闭；本用例要验证 acquire/synthesize 两个研究 run 真的跑起来（见下方
+      // researchRuns 断言），故显式开启。开启只影响是否启动研究，不放宽任何来源门禁。
+      sourcePolicy: { mode: 'agent-flexible', strictZeroSource: true, localFirst: true, allowDiscoveredSources: true, allowSemanticFallback: true, webResearchEnabled: true },
       testScenario: { id: 'mla-three-round', hardwareMockOnly: true },
       objective: { mode: 'threshold', metric: 'latency p50', direction: 'minimize', targetRelativeImprovement: 0.2 },
       testMatrix: { environments: ['C550'], stages: ['Correctness', 'Full Benchmark'], warmup: 50, repeats: 200, correctnessCases: 24 },

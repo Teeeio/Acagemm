@@ -50,8 +50,10 @@ malformed explicit record is reported as invalid, not replaced with fresh time.
   raw recorded clock, not a previous published-stage projection.
 - inspectRoundBudget(state, {nowMs}): read-only tracked/status/expired/elapsedMs/
   remainingMs projection. Before-start clock values clamp elapsed to zero.
-- completeRoundBudget(state, {nowMs}): complete the active, non-expired clock
-  during genuine evidence settlement; repeated completion is a no-op.
+- completeRoundBudget(state, {nowMs}): complete the active, non-expired raw clock
+  during genuine evidence settlement; repeated completion is a no-op. Closure
+  validates persisted timing without the published-stage display projection; an
+  already expired raw clock stays unchanged even when publication is completed.
 - expireRoundBudget(state, {nowMs}): record the observed expired round with
   ROUND_BUDGET_EXCEEDED, reason, deadline and nextAction, without asserting any
   process or queue resource was released.
@@ -92,3 +94,9 @@ Mission closure can return looped.changed=true solely to persist clock closure.
 
 Verification: node tests/round-budget-test.mjs; node tests/loop-test.mjs.
 These are memory/contract tests, not live-model or hardware acceptance.
+
+The same pure module exports `activeMissionBudgetMs`,
+`remainingMissionBudgetMs(state,{nowMs=Date.now()})` and
+`DEFAULT_MISSION_BUDGET_MS` (the existing 2-hour fallback). The iteration-loop
+remaining-budget export and default remain compatible. Startup feasibility
+reuses this implementation; it does not introduce a separate timer or budget.

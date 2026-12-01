@@ -44,7 +44,9 @@ const readDiagnosticQualification = (input) => {
 export const readEvidenceDecision = (input) => {
   if (!isObject(input)) return null;
   if (input.schemaVersion !== EVIDENCE_DECISION_SCHEMA_VERSION) return null;
-  if (input.policyVersion !== 'operator-studio.evidence-policy/2026-09-12') return null;
+  if (!['operator-studio.evidence-policy/2026-09-12',
+    'operator-studio.evidence-policy/2026-10-18',
+    'operator-studio.evidence-policy/2026-10-19'].includes(input.policyVersion)) return null;
   const binding = input.binding;
   if (!isObject(binding) || !BINDING_FIELDS.every((field) => isIdentityField(binding[field]))) return null;
   const execution = input.execution;
@@ -333,7 +335,7 @@ export const renderWorkflowSummary = ({ state = {}, tasks = [], initialization =
   return [
     '# Workflow Summary',
     '',
-    `Mission: ${mission.title || 'FlashInfer MLA paged attention on MetaX C550'}`,
+    `Mission: ${mission.title || '未命名任务'}`,
     `Result: ${overall}`,
     '',
     '| 阶段 | 执行者 | Workflow 做了什么 | 结果 | 下一步 |',

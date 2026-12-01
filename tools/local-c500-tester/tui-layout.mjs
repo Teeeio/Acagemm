@@ -17,5 +17,11 @@ export const deriveDashboardLayout = ({ columns, rows } = {}) => {
     showEvidencePanels: density === 'full',
     showCompactSummary: density === 'compact',
     showEvents: density === 'full',
+    compactViewport: viewportRows < 18,
+    stepLineLimit: viewportRows < 18 ? 4 : 6,
+    workflowLineLimit: viewportRows < 18 ? 0 : viewportRows < 30 ? 1 : 2,
+    optionalCandidateLimit: viewportRows < 22 ? 0 : viewportRows < 30 ? 2 : 4,
+    activityLimit: viewportRows < 27 ? 0 : 3,
+    eventLimit: viewportRows < 34 ? 0 : 3,
   };
 };

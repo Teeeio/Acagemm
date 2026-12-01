@@ -1,0 +1,327 @@
+{
+  "schemaVersion": "operator-studio.knowledge-import/v1",
+  "sourceKey": "official-cold-start-kernelwiki",
+  "entries": [
+    {
+      "key": "kernelwiki-sm90-sm100-vector-load-diagnosis",
+      "title": "向量访存：确认带宽瓶颈后，分离向量访存宽度和缓存策略（SM90/SM100）",
+      "content": "机器整理并核对来源的诊断，来源为 KernelWiki technique-vectorized-loads。适用背景是 NVIDIA Hopper SM90、Blackwell SM100 的候选访存优化，不是沐曦 C500 或其他硬件的参数指南。先用实际流量、访存行为和所选 GPU 的带宽界限确认瓶颈，再检查每线程连续访问、指针对齐、尾部合法性以及生成指令；不能仅凭源码中的向量类型断言硬件事务变宽。保持工作映射和缓存策略不变，单独比较标量与候选向量宽度，再另行考察流式输入和复用输入的缓存策略。扩大宽度可能增加寄存器压力、降低驻留或使尾部处理变复杂。原页的 NVFP4 GEMV 优化序列混合了布局、解码、PTX、缓存和指令并行变化，不能把其总收益归因于向量访存。\n原页等级为 confidence=source-reported、reproducibility=snippet：这是有来源的报告和代码片段，不能改称 verified、benchmarked 或本项目实测。目标 shape、dtype、软件版本及收益均需另行确认；不提供跨硬件已验证结论。",
+      "scope": {
+        "tags": [],
+        "hardware": [
+          "nvidia-gpu"
+        ],
+        "dtype": [],
+        "shape": {},
+        "architecture": [
+          "sm90",
+          "sm100"
+        ]
+      },
+      "knowledgeMetadata": {
+        "schemaVersion": "operator-studio.knowledge-metadata/v1",
+        "type": "diagnostic",
+        "provenance": {
+          "sourceType": "wiki",
+          "sources": [
+            {
+              "reference": "https://github.com/mit-han-lab/KernelWiki/blob/b6b4301f15e8ce6955a56776690643ce5db369e6/wiki/techniques/vectorized-loads.md",
+              "version": "b6b4301f15e8ce6955a56776690643ce5db369e6",
+              "digest": "c6dab2b80866c9821ad539ac36b2b407b219a7a045d1b01324506c10602abe08"
+            },
+            {
+              "reference": "https://github.com/mit-han-lab/KernelWiki/blob/b6b4301f15e8ce6955a56776690643ce5db369e6/references/schema.md",
+              "version": "b6b4301f15e8ce6955a56776690643ce5db369e6",
+              "digest": "8bfebc768b376a2df93f86379617363b53ebb3b1d3ae59f2050a0fe88cb476f4"
+            },
+            {
+              "reference": "https://github.com/mit-han-lab/KernelWiki/blob/b6b4301f15e8ce6955a56776690643ce5db369e6/README.md",
+              "version": "b6b4301f15e8ce6955a56776690643ce5db369e6",
+              "digest": "5ba4d90670ceafc0bbfea5690fc8c99e594ceed7cff1631d3b95d80c9436cc69"
+            }
+          ],
+          "processing": [
+            {
+              "method": "machine",
+              "actor": "Codex assistant"
+            },
+            {
+              "method": "machine",
+              "actor": "Codex assistant — source/applicability review; no hardware test"
+            },
+            {
+              "method": "machine",
+              "actor": "Codex assistant — explicit subject delimiters after product probe"
+            }
+          ]
+        },
+        "review": {
+          "status": "reviewed",
+          "reviewer": "Codex assistant — source and applicability review only",
+          "reviewedAt": "2026-10-22T09:25:54.624Z"
+        },
+        "applicability": {
+          "structures": [
+            "memory-access"
+          ],
+          "dtypes": [],
+          "layouts": [],
+          "hardware": [
+            "nvidia-gpu"
+          ],
+          "architectures": [
+            "sm90",
+            "sm100"
+          ],
+          "capabilities": [],
+          "software": [],
+          "shape": []
+        },
+        "procedure": {
+          "action": "先保存相同源码、shape、dtype、launch、正确性规格和目标 GPU 身份；在已测带宽受限且全部访问及尾部满足对齐条件时，仅改变访存宽度，暂时固定缓存策略与线程映射。",
+          "expectedObservation": "若减少访存指令或改善事务形成确实有益，应同时看到生成指令或访存计数发生预期变化，并在原正确性全部通过后观察到对应时延变化；不预设更宽必定更快。",
+          "failureCondition": "任何 shape 或尾部出现越界、对齐不成立、结果不符，或更宽访问导致寄存器/驻留/时延恶化，都否定该宽度对当前条件的收益假设。只有源码语法变宽或混合修改后的总加速不能支持单变量结论。",
+          "validationMethod": "在同一目标、工具链、完整正确性用例及计时方法下比较原版与单变量候选，保留生成指令、访问计数、寄存器、原始时延及释放回执；缓存策略留给独立后续试验，测量不稳定时保持结论未知。"
+        },
+        "relations": [],
+        "sourceEvidence": [
+          {
+            "sourceIndex": 0,
+            "locator": "wiki/techniques/vectorized-loads.md#L17-L17",
+            "text": "Memory-bound kernels can reduce load-instruction overhead and improve transaction formation by moving aligned contiguous words per thread. The legal and useful width depends on pointer alignment, per-lane address mapping, register pressure, and how the compiler lowers the operation.",
+            "hardwareIndependent": false
+          },
+          {
+            "sourceIndex": 0,
+            "locator": "wiki/techniques/vectorized-loads.md#L35-L41",
+            "text": "1. Confirm from profiling and a byte-count roofline that the kernel is bandwidth-limited.\n2. Prove alignment and contiguous per-thread access for every supported shape, including tails.\n3. Compare scalar and candidate vector widths while holding work mapping and cache policy fixed.\n4. Inspect generated instructions and measure memory sectors, transactions, replay, and registers.\n5. Only then test cache operators separately for streaming and reused inputs.\n\nWider source syntax does not guarantee a single wider hardware transaction, and an excessive width can reduce occupancy or complicate tails. Treat register limits and cache operators as independent tuning dimensions rather than part of a universal recipe.",
+            "hardwareIndependent": false
+          },
+          {
+            "sourceIndex": 0,
+            "locator": "wiki/techniques/vectorized-loads.md#L43-L58",
+            "text": "CCCL PR 3517 shows the alignment guard required before its CUB block-load path\nreinterprets a scalar pointer as a vector pointer. This is a contiguous excerpt\nfrom the captured upstream patch:\n\n```cpp\nusing vector_t = typename CubVector<device_word_t, vector_size>::Type;\nif (reinterpret_cast<uintptr_t>(block_src_ptr) % alignof(vector_t) == 0)\n{\n  vector_t vec_items[vectors_per_thread];\n  const vector_t* vec_ptr = reinterpret_cast<const vector_t*>(block_src_ptr)\n                            + linear_tid * vectors_per_thread;\n}\n```\n\nThe complete upstream branch includes the vector-load loop and fallback path;\nthe excerpt alone is not a replacement for `BlockLoad`.",
+            "hardwareIndependent": false
+          }
+        ]
+      },
+      "evidenceRefs": [
+        "https://github.com/mit-han-lab/KernelWiki/blob/b6b4301f15e8ce6955a56776690643ce5db369e6/wiki/techniques/vectorized-loads.md",
+        "https://github.com/mit-han-lab/KernelWiki/blob/b6b4301f15e8ce6955a56776690643ce5db369e6/references/schema.md",
+        "https://github.com/mit-han-lab/KernelWiki/blob/b6b4301f15e8ce6955a56776690643ce5db369e6/LICENSE"
+      ]
+    },
+    {
+      "key": "kernelwiki-sm90-sm100-register-budget-control",
+      "title": "寄存器压力：用编译资源和溢出证据诊断寄存器压力（SM90/SM100）",
+      "content": "机器整理并核对来源的诊断，来源为 KernelWiki technique-register-budgeting，限定 NVIDIA Hopper SM90、Blackwell SM100。寄存器只是驻留约束之一，线程数、共享内存、屏障状态和编译结果也会限制驻留；occupancy 不是单独的性能目标。固定源码和 launch shape，比较默认分配与单个寄存器上限变体，记录编译器分配、spill 字节、实测驻留、访存停顿和时延。上限过低可能引入溢出、重计算或损失指令级并行；若实际上限没有约束到编译分配，就不能用该编译选项解释加速。原页已撤去固定寄存器数对应固定每 SM block 数和溢出必可隐藏的通用断言。\n原页 SM100a 编译命令和 TMEM 讨论不能原样推广到 Hopper，更不能迁移到 C500；目标必须自行核对编译路径和资源约束，本条不保留某个寄存器上限为推荐参数。原始 confidence=source-reported、reproducibility=snippet，不是 verified 或 benchmarked，本项目未执行测量。",
+      "scope": {
+        "tags": [],
+        "hardware": [
+          "nvidia-gpu"
+        ],
+        "dtype": [],
+        "shape": {},
+        "architecture": [
+          "sm90",
+          "sm100"
+        ]
+      },
+      "knowledgeMetadata": {
+        "schemaVersion": "operator-studio.knowledge-metadata/v1",
+        "type": "diagnostic",
+        "provenance": {
+          "sourceType": "wiki",
+          "sources": [
+            {
+              "reference": "https://github.com/mit-han-lab/KernelWiki/blob/b6b4301f15e8ce6955a56776690643ce5db369e6/wiki/techniques/register-budgeting.md",
+              "version": "b6b4301f15e8ce6955a56776690643ce5db369e6",
+              "digest": "b8b266c37a6e7911944c1f02e12da8c429599b81e721dc3f2ebd5555ae9b0ae1"
+            },
+            {
+              "reference": "https://github.com/mit-han-lab/KernelWiki/blob/b6b4301f15e8ce6955a56776690643ce5db369e6/references/schema.md",
+              "version": "b6b4301f15e8ce6955a56776690643ce5db369e6",
+              "digest": "8bfebc768b376a2df93f86379617363b53ebb3b1d3ae59f2050a0fe88cb476f4"
+            },
+            {
+              "reference": "https://github.com/mit-han-lab/KernelWiki/blob/b6b4301f15e8ce6955a56776690643ce5db369e6/README.md",
+              "version": "b6b4301f15e8ce6955a56776690643ce5db369e6",
+              "digest": "5ba4d90670ceafc0bbfea5690fc8c99e594ceed7cff1631d3b95d80c9436cc69"
+            }
+          ],
+          "processing": [
+            {
+              "method": "machine",
+              "actor": "Codex assistant"
+            },
+            {
+              "method": "machine",
+              "actor": "Codex assistant — source/applicability review; no hardware test"
+            },
+            {
+              "method": "machine",
+              "actor": "Codex assistant — explicit subject delimiters after product probe"
+            }
+          ]
+        },
+        "review": {
+          "status": "reviewed",
+          "reviewer": "Codex assistant — source and applicability review only",
+          "reviewedAt": "2026-10-22T09:25:54.624Z"
+        },
+        "applicability": {
+          "structures": [
+            "register-pressure"
+          ],
+          "dtypes": [],
+          "layouts": [],
+          "hardware": [
+            "nvidia-gpu"
+          ],
+          "architectures": [
+            "sm90",
+            "sm100"
+          ],
+          "capabilities": [],
+          "software": [],
+          "shape": []
+        },
+        "procedure": {
+          "action": "先在确切的 SM90 或 SM100 kernel/编译目标上收集默认寄存器分配和溢出信息；固定源码、线程块、tile、shape 和 dtype，只改变一个编译器寄存器预算，确认该预算实际约束分配。",
+          "expectedObservation": "如果寄存器约束是当前驻留瓶颈，变体应产生可核对的分配或驻留变化；只有原正确性保持且时延结果支持时，才能报告该条件下的观测。",
+          "failureCondition": "预算未绑定实际分配却声称优化有效，或出现新增 spill、重计算、ILP 损失、正确性失败或时延回退，都不足以支持该预算；单独提高 occupancy 也不能证明收益。",
+          "validationMethod": "保存同源同 launch 的默认与候选编译资源输出、spill、驻留、停顿及原始时延，使用同一完整用例和规格比较；不得把原页某个上限、SM100a 命令或 TMEM 资源解释成 SM90/C500 的通用配置。"
+        },
+        "relations": [],
+        "sourceEvidence": [
+          {
+            "sourceIndex": 0,
+            "locator": "wiki/techniques/register-budgeting.md#L17-L21",
+            "text": "Registers are one input to occupancy, alongside threads, shared memory, barrier\nstate, architectural limits, and the compiled kernel. Occupancy is stepwise,\nnot simply inverse to registers per thread. A lower budget can increase active\nwarps, but it can also cause spills, recomputation, or lost instruction-level\nparallelism.",
+            "hardwareIndependent": false
+          },
+          {
+            "sourceIndex": 0,
+            "locator": "wiki/techniques/register-budgeting.md#L23-L40",
+            "text": "A reproducible comparison keeps source and launch shape fixed and builds\nmultiple variants, for example:\n\n```bash\nnvcc -arch=sm_100a -Xptxas=-v kernel.cu -o kernel-default\nnvcc -arch=sm_100a -Xptxas=-v --maxrregcount=80 kernel.cu -o kernel-r80\nnvcc -arch=sm_100a -Xptxas=-v --maxrregcount=64 kernel.cu -o kernel-r64\n```\n\nRecord ptxas registers and spill bytes, achieved occupancy, memory stalls, and\nkernel time. Amandeep Singh reports that changing the cap from 80 to 64 did not\naffect the tested kernel because its allocation was already below the cap. That\nobservation is a useful control: a compiler flag that does not bind cannot\nexplain a speedup.\n\nThe former page's fixed “32 registers gives four blocks per SM” and “spills can\nbe hidden” rules were removed; both depend on the complete resource and access\nprofile.",
+            "hardwareIndependent": false
+          }
+        ]
+      },
+      "evidenceRefs": [
+        "https://github.com/mit-han-lab/KernelWiki/blob/b6b4301f15e8ce6955a56776690643ce5db369e6/wiki/techniques/register-budgeting.md",
+        "https://github.com/mit-han-lab/KernelWiki/blob/b6b4301f15e8ce6955a56776690643ce5db369e6/references/schema.md",
+        "https://github.com/mit-han-lab/KernelWiki/blob/b6b4301f15e8ce6955a56776690643ce5db369e6/LICENSE"
+      ]
+    },
+    {
+      "key": "kernelwiki-sm90-sm100-pipeline-ownership",
+      "title": "多级流水线：以缓冲区所有权与屏障状态约束多级流水线（SM90/SM100）",
+      "content": "机器整理并核对来源的方法，来源为 KernelWiki technique-pipeline-stages。原页声明 NVIDIA SM90/SM100；实际使用前仍须核对目标 kernel、工具链和所需异步加载/MMA/屏障能力，跨架构标签不表示同一代码片段可直接通用。多级共享内存缓冲的目标是重叠后续 tile 的加载与先前 tile 的计算；consumer 必须等待传输完成，producer 必须等 consumer 释放该 stage 才能复用。选择 stage 数应依据每级数据字节、可用共享内存、加载与计算时长、K 循环长度、角色的寄存器和驻留开销。更多 stage 可能增加重叠，也可能增加资源占用及首尾开销；没有通用最优值。\n修改 stage 数也会影响正确性：短 K、非整倍 K 和稳态都须检查屏障 phase、预期传输字节及 buffer 复用。原页引用 B200 教程的特定流水线步骤变化，不能外推成所有 shape 或设备的固定收益；更晚阶段还包含其他优化。原始 confidence=source-reported、reproducibility=snippet，不等于 verified、benchmarked 或本项目实测。",
+      "scope": {
+        "tags": [],
+        "hardware": [
+          "nvidia-gpu"
+        ],
+        "dtype": [],
+        "shape": {},
+        "architecture": [
+          "sm90",
+          "sm100"
+        ]
+      },
+      "knowledgeMetadata": {
+        "schemaVersion": "operator-studio.knowledge-metadata/v1",
+        "type": "method",
+        "provenance": {
+          "sourceType": "wiki",
+          "sources": [
+            {
+              "reference": "https://github.com/mit-han-lab/KernelWiki/blob/b6b4301f15e8ce6955a56776690643ce5db369e6/wiki/techniques/pipeline-stages.md",
+              "version": "b6b4301f15e8ce6955a56776690643ce5db369e6",
+              "digest": "751411830c16e0e344c5309483cb149971f4dc36047324382c350233862d4ab5"
+            },
+            {
+              "reference": "https://github.com/mit-han-lab/KernelWiki/blob/b6b4301f15e8ce6955a56776690643ce5db369e6/references/schema.md",
+              "version": "b6b4301f15e8ce6955a56776690643ce5db369e6",
+              "digest": "8bfebc768b376a2df93f86379617363b53ebb3b1d3ae59f2050a0fe88cb476f4"
+            },
+            {
+              "reference": "https://github.com/mit-han-lab/KernelWiki/blob/b6b4301f15e8ce6955a56776690643ce5db369e6/README.md",
+              "version": "b6b4301f15e8ce6955a56776690643ce5db369e6",
+              "digest": "5ba4d90670ceafc0bbfea5690fc8c99e594ceed7cff1631d3b95d80c9436cc69"
+            }
+          ],
+          "processing": [
+            {
+              "method": "machine",
+              "actor": "Codex assistant"
+            },
+            {
+              "method": "machine",
+              "actor": "Codex assistant — source/applicability review; no hardware test"
+            },
+            {
+              "method": "machine",
+              "actor": "Codex assistant — explicit subject delimiters after product probe"
+            }
+          ]
+        },
+        "review": {
+          "status": "reviewed",
+          "reviewer": "Codex assistant — source and applicability review only",
+          "reviewedAt": "2026-10-22T09:25:54.624Z"
+        },
+        "applicability": {
+          "structures": [
+            "software-pipeline"
+          ],
+          "dtypes": [],
+          "layouts": [],
+          "hardware": [
+            "nvidia-gpu"
+          ],
+          "architectures": [
+            "sm90",
+            "sm100"
+          ],
+          "capabilities": [],
+          "software": [],
+          "shape": []
+        },
+        "procedure": {
+          "action": "固定 tile、launch、dtype、工作负载和独立 reference，仅改变一个 stage 数或对应缓冲布局；显式列出每级字节、producer/consumer 所有权、传输完成等待和复用前释放条件。",
+          "expectedObservation": "若现有加载与计算确有可重叠空隙，合法流水线应减少相应等待并带来可观测时延变化，同时保持所有边界用例正确；不能仅凭 stage 数增加推断有收益。",
+          "failureCondition": "短 K、非整倍 K 或复用边界的错误、死锁、屏障 phase/传输字节不符，直接否定该变体；共享内存或寄存器开销降低驻留并抵消收益时，也不支持增加 stage 的假设。",
+          "validationMethod": "在确切目标与原规格下比较原版和单变量变体，完整执行短 K、尾部和稳态正确性检查，保留资源占用、加载/计算等待及原始时延；原页片段只作协议示意，不当作独立可运行 kernel 或本项目测量证明。"
+        },
+        "relations": [],
+        "sourceEvidence": [
+          {
+            "sourceIndex": 0,
+            "locator": "wiki/techniques/pipeline-stages.md#L17-L17",
+            "text": "Software pipelining keeps multiple shared-memory tile buffers in flight so a producer can load a later tile while a consumer performs MMA on an earlier tile. Each buffer stage needs an ownership protocol: the consumer waits for the transfer-complete state, and the producer waits until the consumer releases the stage before reuse.",
+            "hardwareIndependent": false
+          },
+          {
+            "sourceIndex": 0,
+            "locator": "wiki/techniques/pipeline-stages.md#L25-L31",
+            "text": "There is no universally optimal count. More stages can expose additional overlap but consume more shared memory and barrier state, can reduce residency, and add prologue/epilogue work. Choose the count from:\n\n- bytes of A/B/scale data per stage;\n- available dynamic shared memory after other storage;\n- measured load and MMA duration per tile;\n- K-loop length and reuse frequency;\n- occupancy and register effects of the producer/consumer roles.",
+            "hardwareIndependent": false
+          },
+          {
+            "sourceIndex": 0,
+            "locator": "wiki/techniques/pipeline-stages.md#L35-L50",
+            "text": "## Correctness checks\n\nValidate phase transitions, expected transaction bytes, and buffer reuse with short and non-multiple K loops as well as the steady state. An off-by-one barrier phase can be a correctness bug or deadlock, and a stage-count change must not be treated as a performance-only edit.\n\nFlashInfer PR 1039 provides a concrete producer/consumer sequence. This\ncontiguous excerpt from its captured SM100 attention mainloop is illustrative,\nnot a standalone kernel:\n\n```cpp\npipeline_q.consumer_wait(pipeline_q_consumer_state);\n++pipeline_q_consumer_state;\npipeline_s0.producer_acquire(pipeline_s0_producer_state);\ngemm_zero_acc(mma_qk, tSrQ0, tSrK(_, _, _, k_index), tStS0);\npipeline_s0.producer_commit(pipeline_s0_producer_state);\n++pipeline_s0_producer_state;\n```",
+            "hardwareIndependent": false
+          }
+        ]
+      },
+      "evidenceRefs": [
+        "https://github.com/mit-han-lab/KernelWiki/blob/b6b4301f15e8ce6955a56776690643ce5db369e6/wiki/techniques/pipeline-stages.md",
+        "https://github.com/mit-han-lab/KernelWiki/blob/b6b4301f15e8ce6955a56776690643ce5db369e6/references/schema.md",
+        "https://github.com/mit-han-lab/KernelWiki/blob/b6b4301f15e8ce6955a56776690643ce5db369e6/LICENSE"
+      ]
+    }
+  ]
+}

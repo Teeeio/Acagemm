@@ -10,6 +10,8 @@ import {
 } from '../client-runtime/state-store.mjs';
 import { evaluateAcceptGate } from '../client-runtime/accept-gate.mjs';
 import { classifyEvidenceDecision } from '../client-runtime/knowledge-state.mjs';
+import { completeCorrectness } from '../client-runtime/correctness-coverage.mjs';
+import { isRoundAdopted, isRoundProgress } from '../client-runtime/iteration-loop.mjs';
 
 // Contract coverage: adoption and knowledge governance consume the single
 // versioned evidence decision produced by the production Accept Gate. These are
@@ -76,7 +78,7 @@ const resultFor = ({ preset, value }) => ({
     environment: 'C500',
     value,
     unit: 'us',
-    correctness: { passed: true, total: 24 },
+    correctness: completeCorrectness(24),
   }],
   environment: environmentFor(preset),
   tracer: preset === 'livePublishable' ? eligibleTracer()
@@ -90,6 +92,7 @@ const stateFor = ({
   objectiveMode = 'threshold',
   runtimeKind = 'codex-cli',
   value = 41.8,
+  currentBestValue = null,
   drafts = [boundDraft()],
   includeDecision = true,
 } = {}) => {
@@ -109,7 +112,7 @@ const stateFor = ({
       sourceRunId: SOURCE_RUN,
       classification: 'eligible',
     }],
-    currentBest: { candidateId: 'candidate-previous', status: 'active' },
+    currentBest: { candidateId: 'candidate-previous', status: 'active', ...(currentBestValue ? { value: currentBestValue } : {}) },
     benchmark: {
       status: 'running',
       testTaskId: 'queue-task-knowledge-contract',
@@ -261,6 +264,42 @@ for (const runtimeKind of ['codex-cli', 'claude-code']) {
   assert.deepEqual(state, before, 'reference evidence cannot bypass a pending human review');
 }
 
+// §9 progress retention must survive the managed-runtime flat-Gate requirement.
+// The mission target is 45 us; 48.2 us is short of it but strictly better than the
+// 50 us current best, so the required target rule fails and `gate.passed` is false.
+// Retention therefore cannot be gated on `gate.passed` — if it were, it would be
+// unreachable on exactly the runtimes it exists for, and the round's real gain
+// would be rolled back. It rides on the decision's own `progress` claim instead.
+{
+  const state = stateFor({ runtimeKind: 'claude-code', value: 48.2, currentBestValue: '50.0 us' });
+  assert.equal(state.decisionReview.gate.passed, false, 'the required target rule must fail for a below-target candidate');
+  assert.equal(state.decisionReview.gate.decision.progress.status, 'improved_current_best');
+  assert.equal(state.decisionReview.gate.decision.progress.retainable, true);
+  const stageBefore = state.stage;
+  runAutomaticAdoption(state);
+  assert.equal(state.currentBest.candidateId, CANDIDATE, 'a strictly better candidate must become the new current best');
+  assert.equal(state.currentBest.retainedAs, 'round_improvement');
+  assert.equal(state.currentBest.verified, false, 'retention never grants publication');
+  assert.equal(state.decisionReview.resolution.outcome, 'retain');
+  assert.equal(isRoundAdopted(state), false, 'real Gate retention is not adoption');
+  assert.equal(isRoundProgress(state), false, 'the fixture still has a running benchmark and cannot settle progress');
+  assert.equal(isRoundProgress({ ...state, benchmark: { ...state.benchmark, status: 'complete' } }), true,
+    'actual Gate and governance output counts as progress once the benchmark is terminal');
+  assert.equal(state.decisionReview.recommendation, 'reference');
+  assert.equal(state.stage, stageBefore, 'a retained stage improvement must not advance the stage past evidence');
+  assert.equal(state.agent.status, 'executing', 'the mission has not met its target');
+  assert.equal(state.agent.currentAction, null);
+  assert.deepEqual(state.runtimeEvents.map((event) => event.type), ['decision.auto_adopted']);
+  assert.equal(state.runtimeEvents[0].payload.retainedAs, 'round_improvement');
+  // A second pass must not move the substantive record again. (The agent message
+  // and audit trail do append on a repeat call — that is the pre-existing behavior
+  // for `adopt` too, and not something retention may silently change.)
+  const bestBefore = structuredClone(state.currentBest);
+  runAutomaticAdoption(state);
+  assert.deepEqual(state.currentBest, bestBefore, 'a repeated pass must not move current best again');
+  assert.equal(state.decisionReview.resolution.outcome, 'retain');
+}
+
 // A candidate-owned Gate remains the documented fallback when no review Gate is
 // present; this function consumes that decision and does not execute a runner.
 {
@@ -281,7 +320,7 @@ for (const runtimeKind of ['codex-cli', 'claude-code']) {
   assert.equal(state.currentBest.evidenceSource, 'local-shared-gpu');
   assert.deepEqual(state.currentBest.evidenceDecision, expectedDecision);
   assert.equal(state.currentBest.evidenceRunId, RUN);
-  assert.deepEqual(state.currentBest.measurements, [{ profile: 'primary', value: 41.8, unit: 'us' }]);
+  assert.deepEqual(state.currentBest.measurements, [{ profile: 'primary', value: 41.8, unit: 'us', environment: 'C500' }]);
   assert.equal(state.decisionReview.status, 'resolved');
   assert.equal(state.decisionReview.resolution.outcome, 'adopt');
   assert.equal(state.decisionReview.resolution.source, 'policy');

@@ -14,11 +14,18 @@ export const deriveWorkflowActivity = (snapshot = {}) => {
     && !view.paused
     && !view.needsHuman
     && (loopStatus === 'running' || topology.currentNode.status === 'running');
-  if (active) return { active: true, color: 'cyan', label: `流程运行中 (FLOW ACTIVE) · 第 ${topology.currentRound || '--'} 轮` };
-  if (view.terminal) return { active: false, color: 'green', label: `✓ 已完成 (COMPLETE) · 第 ${topology.currentRound || '--'} 轮` };
-  if (view.needsHuman) return { active: false, color: 'red', label: `! 需要操作 (ACTION REQUIRED) · 第 ${topology.currentRound || '--'} 轮` };
-  if (view.paused) return { active: false, color: 'yellow', label: `Ⅱ 已暂停 (PAUSED) · 第 ${topology.currentRound || '--'} 轮` };
-  return { active: false, color: 'gray', label: `空闲 (IDLE) · 第 ${topology.currentRound || '--'} 轮` };
+  const round = topology.currentRound ? ` · 第 ${topology.currentRound} 轮` : '';
+  // Chinese-only labels for the Ink header; the English state names stay in renderDashboardSnapshot.
+  if (view.referencePreparation.autoPending) return {
+    active: view.referencePreparation.continuation.status === 'pending', color: 'cyan',
+    label: view.referencePreparation.continuation.status === 'attempted' ? '参考续接待核对'
+      : view.referencePreparation.running ? '参考准备中' : '参考校验与续接中',
+  };
+  if (active) return { active: true, color: 'cyan', label: `流程运行中${round}` };
+  if (view.terminal) return { active: false, color: 'green', label: `✓ 已完成${round}` };
+  if (view.needsHuman) return { active: false, color: 'red', label: `! 需要操作${round}` };
+  if (view.paused) return { active: false, color: 'yellow', label: `Ⅱ 已暂停${round}` };
+  return { active: false, color: 'gray', label: `空闲${round}` };
 };
 
 export const WorkflowActivityIndicator = ({ snapshot = {} }) => {

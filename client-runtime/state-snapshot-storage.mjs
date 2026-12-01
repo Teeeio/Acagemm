@@ -59,21 +59,18 @@ export const createStorageInitializer = ({ createSeedState, createProductState, 
     }
     await mkdir(dataDir, { recursive: true });
     await mkdir(runtimeDir, { recursive: true });
-    let missionId = 'MIS_01JH7R';
-    let repository = 'mla-kernels';
+    let mission = null;
     if (!(await exists(statePath))) {
       const seed = process.env.OPERATOR_RUNTIME_MODE === 'reference-fixture' ? createSeedState() : createProductState();
-      missionId = seed.activeMissionId;
-      repository = seed.missions.find((mission) => mission.id === missionId)?.repository || repository;
+      mission = seed.missions?.find((item) => item.id === seed.activeMissionId) || null;
       await saveState(seed);
     } else {
       try {
         const stored = JSON.parse(await readFile(statePath, 'utf8'));
-        missionId = stored.activeMissionId || missionId;
-        repository = stored.missions?.find((mission) => mission.id === missionId)?.repository || repository;
+        mission = stored.missions?.find((item) => item.id === stored.activeMissionId) || null;
       } catch { /* loadState reports malformed JSON separately */ }
     }
-    if (ensureWorkspace) await ensureMissionWorkspace(missionId, repository);
+    if (ensureWorkspace && mission?.id) await ensureMissionWorkspace(mission.id, mission.repository);
   }
   return Object.freeze({ ensureStorage });
 };

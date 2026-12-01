@@ -1,3 +1,11 @@
+import { assertResourcesReleased } from '../cancellation-contract.mjs';
+import { assertGenerationOnlyAction } from './workflow-command-policy.mjs';
+
+const admitResume = (state) => {
+  assertResourcesReleased(state);
+  assertGenerationOnlyAction(state, 'resume');
+};
+
 export const createDecisionCommands = ({
   addAuditEvent,
   adoptCandidateState,
@@ -14,11 +22,13 @@ export const createDecisionCommands = ({
 }) => Object.freeze({
   'resume-mission': {
     tracksEffects: true,
+    plan: ({ state }) => { admitResume(state); return null; },
     keyFor: (state, body) => `resume-mission:${state.activeMissionId}:${state.stage}:${state.candidateEvaluations?.[0]?.patchDigest || 'no-candidate'}:${body?.missionBudgetMs ?? body?.missionBudgetHours ?? 'keep'}`,
     isApplied: (state, payload) => state.stage === 'candidate'
       && state.agent?.status === 'awaiting_action'
       && state.missionBudgetStartedAt === payload?.missionBudgetStartedAt,
     prepare: async ({ state, body }) => {
+      admitResume(state);
       const mission = state.missions.find((item) => item.id === state.activeMissionId) || {};
       const hasCandidate = Array.isArray(state.candidateEvaluations) && state.candidateEvaluations.length > 0;
       const currentBestEmpty = !state.currentBest?.candidateId && (!state.currentBest?.value || state.currentBest.value === '--' || state.currentBest.value === '—');
@@ -54,6 +64,7 @@ export const createDecisionCommands = ({
       };
     },
     apply: (state, payload) => {
+      admitResume(state);
       state.stage = 'candidate';
       state.patchApplied = false;
       state.missionPaused = false;

@@ -9,9 +9,11 @@
 #>
 [CmdletBinding()]
 param(
-  [Parameter(Mandatory = $true)] [ValidateSet('start', 'terminate')] [string] $Action,
+  [Parameter(Mandatory = $true)] [ValidateSet('start', 'terminate', 'inspect', 'launch-supervisor')] [string] $Action,
   [string] $Config,
-  [string] $JobName
+  [string] $JobName,
+  [int] $ExpectedPid = 0,
+  [string] $ExpectedCreatedAt
 )
 
 $ErrorActionPreference = 'Stop'
@@ -28,6 +30,8 @@ namespace Acagemm {
   public static class JobRunner {
     const uint CREATE_SUSPENDED = 0x00000004;
     const uint CREATE_UNICODE_ENVIRONMENT = 0x00000400;
+    const uint CREATE_BREAKAWAY_FROM_JOB = 0x01000000;
+    const uint DETACHED_PROCESS = 0x00000008;
     const uint STARTF_USESTDHANDLES = 0x00000100;
     const uint WAIT_OBJECT_0 = 0x00000000;
     const uint WAIT_TIMEOUT = 0x00000102;
@@ -102,7 +106,13 @@ namespace Acagemm {
     [DllImport("kernel32.dll", SetLastError=true)]
     static extern IntPtr OpenProcess(uint access, bool inherit, uint processId);
     [DllImport("kernel32.dll", SetLastError=true)]
+    static extern bool GetProcessTimes(IntPtr process, out long creation, out long exit, out long kernel, out long user);
+    [DllImport("kernel32.dll", SetLastError=true)]
     static extern bool GetExitCodeProcess(IntPtr process, out uint code);
+    [DllImport("kernel32.dll", SetLastError=true)]
+    static extern bool IsProcessInJob(IntPtr process, IntPtr job, out bool member);
+    [DllImport("kernel32.dll", SetLastError=true)]
+    static extern IntPtr GetStdHandle(int kind);
     [DllImport("kernel32.dll", SetLastError=true)]
     static extern bool TerminateProcess(IntPtr process, uint code);
     [DllImport("kernel32.dll", SetLastError=true, CharSet=CharSet.Unicode)]
@@ -124,6 +134,11 @@ namespace Acagemm {
       if (!SetHandleInformation(h, HANDLE_FLAG_INHERIT, HANDLE_FLAG_INHERIT)) { CloseHandle(h); Fail("SetHandleInformation"); }
       return h;
     }
+    static string ProcessCreation(IntPtr process) {
+      long creation, exit, kernel, user;
+      if (!GetProcessTimes(process, out creation, out exit, out kernel, out user)) return null;
+      return DateTime.FromFileTimeUtc(creation).ToString("o");
+    }
     static uint ActiveProcessCount(IntPtr job) {
       var info = new JOBOBJECT_BASIC_ACCOUNTING_INFORMATION();
       var size = Marshal.SizeOf(info); var ptr = Marshal.AllocHGlobal(size);
@@ -142,8 +157,76 @@ namespace Acagemm {
     }
     static string Quote(string s) { return "\"" + (s ?? "").Replace("\\", "\\\\").Replace("\"", "\\\"") + "\""; }
 
+    static DateTime? ParseExecutionDeadline(string value) {
+      if (String.IsNullOrEmpty(value)) return null;
+      DateTimeOffset parsed;
+      if (!System.Text.RegularExpressions.Regex.IsMatch(value, @"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,7})?(?:Z|[+-]\d{2}:\d{2})$") ||
+          !DateTimeOffset.TryParse(value, System.Globalization.CultureInfo.InvariantCulture,
+            System.Globalization.DateTimeStyles.None, out parsed))
+        throw new InvalidOperationException("AGENT_EXECUTION_DEADLINE_INVALID: executionDeadlineAt must be an absolute ISO timestamp");
+      return parsed.UtcDateTime;
+    }
+    static void RequireExecutionTime(DateTime? deadline) {
+      if (deadline.HasValue && DateTime.UtcNow >= deadline.Value)
+        throw new InvalidOperationException("AGENT_EXECUTION_DEADLINE_EXPIRED: execution deadline reached before process resume");
+    }
+    static uint DeadlineWait(DateTime? deadline, bool stopping) {
+      if (!deadline.HasValue || stopping) return 250;
+      return (uint)Math.Max(0, Math.Min(250, Math.Ceiling((deadline.Value - DateTime.UtcNow).TotalMilliseconds)));
+    }
+    static void StopAtDeadline(IntPtr job, DateTime? deadline, bool ownerLost, ref string triggeredAt) {
+      if (!deadline.HasValue || ownerLost || triggeredAt != null || DateTime.UtcNow < deadline.Value || ActiveProcessCount(job) == 0) return;
+      // Only our own successful termination establishes this cause. An already
+      // exited target/empty Job never acquires a retrospective deadline cause.
+      var actual = DateTime.UtcNow.ToString("o");
+      if (!TerminateJobObject(job, 1)) Fail("Deadline TerminateJobObject");
+      triggeredAt = actual;
+    }
+    static string DeadlineJson(string value) { return String.IsNullOrEmpty(value) ? "null" : "\"" + Escape(value) + "\""; }
+
+    // Detachment changes console/process-group lifetime, not inherited Job
+    // membership. Escape only where the enclosing Job already permits it;
+    // verify the suspended supervisor is outside every Job before its code
+    // can start a provider. Never change host limits or fall back to nesting.
+    public static int LaunchSupervisor(string app, string args, string cwd, string jobName, string launchReadyPath, string executionDeadlineAt) {
+      var deadline = ParseExecutionDeadline(executionDeadlineAt);
+      RequireExecutionTime(deadline);
+      var si = new STARTUPINFO(); si.cb = Marshal.SizeOf(si); si.dwFlags = (int)STARTF_USESTDHANDLES;
+      si.hStdInput = GetStdHandle(-10); si.hStdOutput = GetStdHandle(-11); si.hStdError = GetStdHandle(-12);
+      PROCESS_INFORMATION pi = new PROCESS_INFORMATION();
+      try {
+        var commandLine = new StringBuilder("\"" + app + "\" " + args);
+        RequireExecutionTime(deadline);
+        if (!CreateProcessW(app, commandLine, IntPtr.Zero, IntPtr.Zero, true,
+          CREATE_SUSPENDED | CREATE_UNICODE_ENVIRONMENT | DETACHED_PROCESS | CREATE_BREAKAWAY_FROM_JOB,
+          IntPtr.Zero, cwd, ref si, out pi)) Fail("Supervisor breakaway CreateProcess");
+        bool member;
+        if (!IsProcessInJob(pi.hProcess, IntPtr.Zero, out member)) Fail("Supervisor IsProcessInJob");
+        if (member) throw new InvalidOperationException("Supervisor remains in an inherited Job; refusing provider startup");
+        var createdAt = ProcessCreation(pi.hProcess);
+        if (createdAt == null) throw new InvalidOperationException("Supervisor creation identity unavailable");
+        WriteSidecar(launchReadyPath, "{\"schemaVersion\":\"operator-studio.supervisor-lifetime/v1\",\"jobName\":\"" + Escape(jobName)
+          + "\",\"pid\":" + pi.dwProcessId + ",\"processCreatedAt\":\"" + Escape(createdAt)
+          + "\",\"outsideInheritedJobs\":true,\"checkedBeforeResume\":true,\"checkedAt\":\"" + DateTime.UtcNow.ToString("o") + "\"}");
+        RequireExecutionTime(deadline);
+        if (ResumeThread(pi.hThread) == UInt32.MaxValue) Fail("Supervisor ResumeThread");
+        CloseHandle(pi.hThread); pi.hThread = IntPtr.Zero;
+        if (WaitForSingleObject(pi.hProcess, INFINITE) != WAIT_OBJECT_0) Fail("Supervisor wait");
+        uint code; if (!GetExitCodeProcess(pi.hProcess, out code)) Fail("Supervisor exit code");
+        CloseHandle(pi.hProcess); pi.hProcess = IntPtr.Zero;
+        return unchecked((int)code);
+      } finally {
+        // Any admission error still owns a suspended/failed supervisor. The
+        // only termination here is this newly created exact process handle.
+        if (pi.hProcess != IntPtr.Zero) { TerminateProcessSafe(pi.hProcess); WaitForSingleObject(pi.hProcess, 5000); CloseHandle(pi.hProcess); }
+        if (pi.hThread != IntPtr.Zero) CloseHandle(pi.hThread);
+      }
+    }
+
     public static string Start(string app, string args, string cwd, string jobName, string stdoutPath, string stderrPath,
-      string stdinPath, string readyPath, string receiptPath, int ownerPid) {
+      string stdinPath, string readyPath, string receiptPath, int ownerPid, string ownerRequestedAt, string executionDeadlineAt) {
+      var deadline = ParseExecutionDeadline(executionDeadlineAt);
+      RequireExecutionTime(deadline);
       var job = CreateJobObjectW(IntPtr.Zero, jobName);
       var createError = GetLastError();
       if (job == IntPtr.Zero) Fail("CreateJobObject");
@@ -165,32 +248,46 @@ namespace Acagemm {
       IntPtr input = IntPtr.Zero, output = IntPtr.Zero, error = IntPtr.Zero, owner = IntPtr.Zero;
       PROCESS_INFORMATION pi = new PROCESS_INFORMATION();
       try {
+        if (ownerPid > 0) {
+          owner = OpenProcess(SYNCHRONIZE | 0x1000u, false, (uint)ownerPid);
+          if (owner == IntPtr.Zero) Fail("OpenProcess owner");
+          var ownerCreatedAt = ProcessCreation(owner);
+          if (ownerCreatedAt == null || DateTime.Parse(ownerCreatedAt).ToUniversalTime() > DateTime.Parse(ownerRequestedAt).ToUniversalTime())
+            throw new InvalidOperationException("Original execution owner identity is unavailable or reused.");
+        }
         input = FileHandle(String.IsNullOrWhiteSpace(stdinPath) ? "NUL" : stdinPath, true);
         output = FileHandle(stdoutPath, false); error = FileHandle(stderrPath, false);
         var si = new STARTUPINFO(); si.cb = Marshal.SizeOf(typeof(STARTUPINFO)); si.dwFlags = (int)STARTF_USESTDHANDLES;
         si.hStdInput = input; si.hStdOutput = output; si.hStdError = error;
         var cmd = new StringBuilder(Quote(app) + (String.IsNullOrWhiteSpace(args) ? "" : " " + args));
+        RequireExecutionTime(deadline);
         if (!CreateProcessW(app, cmd, IntPtr.Zero, IntPtr.Zero, true, CREATE_SUSPENDED | CREATE_UNICODE_ENVIRONMENT,
           IntPtr.Zero, cwd, ref si, out pi)) Fail("CreateProcess");
         if (!AssignProcessToJobObject(job, pi.hProcess)) { TerminateProcessSafe(pi.hProcess); Fail("AssignProcessToJobObject"); }
+        RequireExecutionTime(deadline);
         if (ResumeThread(pi.hThread) == 0xffffffff) { TerminateProcessSafe(pi.hProcess); Fail("ResumeThread"); }
         CloseHandle(pi.hThread); pi.hThread = IntPtr.Zero;
-        var ready = "{\"jobName\":\"" + Escape(jobName) + "\",\"pid\":" + pi.dwProcessId + ",\"startedAt\":\"" + DateTime.UtcNow.ToString("o") + "\"}";
+        var processCreatedAt = ProcessCreation(pi.hProcess);
+        if (processCreatedAt == null) Fail("GetProcessTimes");
+        var ready = "{\"jobName\":\"" + Escape(jobName) + "\",\"pid\":" + pi.dwProcessId + ",\"processCreatedAt\":\"" + Escape(processCreatedAt) + "\",\"startedAt\":\"" + DateTime.UtcNow.ToString("o") + "\"}";
+        ready = ready.Substring(0, ready.Length - 1) + ",\"executionDeadlineAt\":" + DeadlineJson(executionDeadlineAt) + "}";
         WriteSidecar(readyPath, ready);
-        if (ownerPid > 0) owner = OpenProcess(SYNCHRONIZE, false, (uint)ownerPid);
         var ownerWatchdog = owner != IntPtr.Zero;
         var ownerLost = false;
+        string deadlineTriggeredAt = null;
         uint wait = WAIT_TIMEOUT;
         while (wait == WAIT_TIMEOUT) {
-          wait = WaitForSingleObject(pi.hProcess, 250);
+          wait = WaitForSingleObject(pi.hProcess, DeadlineWait(deadline, ownerLost || deadlineTriggeredAt != null));
           if (wait != WAIT_TIMEOUT) break;
-          if (ownerWatchdog && WaitForSingleObject(owner, 0) == WAIT_OBJECT_0) {
+          if (deadlineTriggeredAt == null && ownerWatchdog && WaitForSingleObject(owner, 0) == WAIT_OBJECT_0) {
             // The Node owner disappeared. Close the Job through termination so
             // the target and all descendants cannot outlive the supervisor.
-            TerminateJobObject(job, 1);
+            if (!TerminateJobObject(job, 1)) Fail("Owner TerminateJobObject");
             ownerLost = true;
             ownerWatchdog = false;
           }
+          if (WaitForSingleObject(pi.hProcess, 0) == WAIT_TIMEOUT)
+            StopAtDeadline(job, deadline, ownerLost, ref deadlineTriggeredAt);
         }
         if (wait != WAIT_OBJECT_0) Fail("WaitForSingleObject");
         uint code; if (!GetExitCodeProcess(pi.hProcess, out code)) Fail("GetExitCodeProcess");
@@ -203,6 +300,13 @@ namespace Acagemm {
         for (int i = 0; i < 50; i++) {
           active = ActiveProcessCount(job);
           if (active == 0) break;
+          // A finished root can still own live descendants; the same absolute
+          // deadline applies during this existing bounded drain.
+          if (deadlineTriggeredAt == null && !ownerLost && ownerWatchdog && WaitForSingleObject(owner, 0) == WAIT_OBJECT_0) {
+            if (!TerminateJobObject(job, 1)) Fail("Owner drain TerminateJobObject");
+            ownerLost = true; ownerWatchdog = false;
+          }
+          StopAtDeadline(job, deadline, ownerLost, ref deadlineTriggeredAt);
           System.Threading.Thread.Sleep(100);
         }
         if (active != 0 && active != UInt32.MaxValue) {
@@ -214,7 +318,10 @@ namespace Acagemm {
           }
         }
         var proof = active == 0 ? "true" : "false";
-        var result = "{\"jobName\":\"" + Escape(jobName) + "\",\"pid\":" + pi.dwProcessId + ",\"exitCode\":" + code + ",\"release\":\"" + (active == 0 ? "confirmed" : "unconfirmed") + "\",\"releaseProof\":{\"activeProcessCount\":" + (active == UInt32.MaxValue ? "null" : active.ToString()) + ",\"confirmed\":" + proof + ",\"ownerWatchdog\":" + (ownerWatchdog ? "true" : "false") + ",\"ownerLost\":" + (ownerLost ? "true" : "false") + ",\"checkedAt\":\"" + DateTime.UtcNow.ToString("o") + "\"}}";
+        var result = "{\"jobName\":\"" + Escape(jobName) + "\",\"pid\":" + pi.dwProcessId + ",\"processCreatedAt\":\"" + Escape(processCreatedAt) + "\",\"completedAt\":\"" + DateTime.UtcNow.ToString("o") + "\",\"exitCode\":" + code + ",\"release\":\"" + (active == 0 ? "confirmed" : "unconfirmed") + "\",\"releaseProof\":{\"activeProcessCount\":" + (active == UInt32.MaxValue ? "null" : active.ToString()) + ",\"confirmed\":" + proof + ",\"ownerWatchdog\":" + (ownerWatchdog ? "true" : "false") + ",\"ownerLost\":" + (ownerLost ? "true" : "false") + ",\"checkedAt\":\"" + DateTime.UtcNow.ToString("o") + "\"}}";
+        var cancellation = deadlineTriggeredAt == null ? "null" : "{\"reason\":\"budget_exceeded\",\"deadlineAt\":" + DeadlineJson(executionDeadlineAt) + ",\"triggeredAt\":\"" + Escape(deadlineTriggeredAt) + "\"}";
+        result = result.Substring(0, result.Length - 2) + ",\"deadlineExceeded\":" + (deadlineTriggeredAt == null ? "false" : "true")
+          + "},\"executionDeadlineAt\":" + DeadlineJson(executionDeadlineAt) + ",\"deadlineCancellation\":" + cancellation + "}";
         WriteSidecar(receiptPath, result);
         CloseHandle(pi.hProcess); pi.hProcess = IntPtr.Zero; CloseHandle(job); job = IntPtr.Zero; return result;
       } finally {
@@ -225,6 +332,24 @@ namespace Acagemm {
     }
     static string Escape(string s) { return (s ?? "").Replace("\\", "\\\\").Replace("\"", "\\\""); }
     static void TerminateProcessSafe(IntPtr p) { if (p != IntPtr.Zero) TerminateProcess(p, 1); }
+    public static string Inspect(string jobName, int expectedPid, string expectedCreatedAt) {
+      var job = OpenJobObjectW(JOB_OBJECT_QUERY, false, jobName);
+      var jobError = Marshal.GetLastWin32Error();
+      var exists = job != IntPtr.Zero;
+      uint active = UInt32.MaxValue;
+      if (exists) { try { active = ActiveProcessCount(job); } finally { CloseHandle(job); } }
+      var pidState = "unknown"; string observedCreatedAt = null;
+      if (expectedPid > 0) {
+        var process = OpenProcess(0x1000u, false, (uint)expectedPid);
+        var processError = Marshal.GetLastWin32Error();
+        if (process != IntPtr.Zero) {
+          try { observedCreatedAt = ProcessCreation(process); }
+          finally { CloseHandle(process); }
+          if (observedCreatedAt != null) pidState = observedCreatedAt == expectedCreatedAt ? "matched" : "reused";
+        } else if (processError == 87 || processError == 1168) pidState = "absent";
+      }
+      return "{\"jobName\":\"" + Escape(jobName) + "\",\"jobExists\":" + (exists ? "true" : jobError == 2 ? "false" : "null") + ",\"activeProcessCount\":" + (active == UInt32.MaxValue ? "null" : active.ToString()) + ",\"pidState\":\"" + pidState + "\",\"observedCreatedAt\":" + (observedCreatedAt == null ? "null" : "\"" + observedCreatedAt + "\"") + ",\"checkedAt\":\"" + DateTime.UtcNow.ToString("o") + "\"}";
+    }
     public static void Terminate(string jobName, uint code) {
       // Request only query + terminate rights. Asking for ALL_ACCESS makes a
       // cross-process open fail under ordinary (non-admin) user tokens even
@@ -237,7 +362,7 @@ namespace Acagemm {
 "@
 }
 
-if ($Action -eq 'start') {
+if ($Action -eq 'start' -or $Action -eq 'launch-supervisor') {
   if (-not $Config) { throw 'Config is required for start.' }
   $values = @{}
   foreach ($line in [IO.File]::ReadAllLines($Config, [Text.Encoding]::UTF8)) {
@@ -245,16 +370,33 @@ if ($Action -eq 'start') {
     if ($parts.Length -eq 2) { $values[$parts[0]] = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($parts[1])) }
   }
   $cfg = [pscustomobject]$values
+  try {
+  if ($Action -eq 'launch-supervisor') {
+    $supervisorCode = [Acagemm.JobRunner]::LaunchSupervisor([string]$cfg.supervisorExecutable,
+      [string]$cfg.supervisorArguments, [string]$cfg.cwd, [string]$cfg.jobName, [string]$cfg.supervisorReadyPath, [string]$cfg.executionDeadlineAt)
+    exit $supervisorCode
+  }
   $argText = [string]$cfg.arguments
   $result = [Acagemm.JobRunner]::Start([string]$cfg.filePath, $argText, [string]$cfg.cwd,
     [string]$cfg.jobName, [string]$cfg.stdoutPath, [string]$cfg.stderrPath,
     [string]$cfg.stdinPath, [string]$cfg.readyPath, [string]$cfg.receiptPath,
-    [int]$cfg.ownerPid)
+    [int]$cfg.ownerPid, [string]$cfg.ownerRequestedAt, [string]$cfg.executionDeadlineAt)
   [Console]::Out.WriteLine($result)
   exit 0
+  } catch {
+    # PowerShell formats exception messages to console width and can split a
+    # protocol code. Emit the typed admission code without that presentation.
+    $deadlineCode = [regex]::Match($_.Exception.ToString(), 'AGENT_EXECUTION_DEADLINE_(INVALID|EXPIRED)').Value
+    if ($deadlineCode) { [Console]::Error.WriteLine($deadlineCode); exit 1 }
+    throw
+  }
 }
 
 if (-not $JobName) { throw 'JobName is required for terminate.' }
+if ($Action -eq 'inspect') {
+  [Console]::Out.WriteLine([Acagemm.JobRunner]::Inspect($JobName, $ExpectedPid, $ExpectedCreatedAt))
+  exit 0
+}
 [Acagemm.JobRunner]::Terminate($JobName, 1)
 $safeJobName = $JobName.Replace('\', '\\').Replace('"', '\"')
 [Console]::Out.WriteLine('{"jobName":"' + $safeJobName + '","terminated":true}')

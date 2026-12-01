@@ -26,8 +26,10 @@ not own execution, persistence, Profile rules or acceptance decisions.
   arrays by default) and `value` (default `null`).
 - `appendResearchNote(state, note)`: returns the note; prepends it, removes older
   notes with the same `runId`, and retains at most 50 notes.
-- `createIdleAgent(missionId?, goal?)`: idle Agent metadata with legacy Mission
-  defaults, initial messages/artifacts and no run ID.
+- `createIdleAgent(missionId = null, goal = '')`: idle Agent with no run ID or
+  claimed artifacts. A supplied Mission ID gets a saved-draft message; an
+  unassigned Agent has no messages. No experience retrieval or frozen semantic
+  contract is implied by this constructor.
 - `createAwaitingAgent(missionId, goal, candidateName, hardware = 'C550')`:
   fixture Agent with a pending candidate plan and illustrative tool records.
 

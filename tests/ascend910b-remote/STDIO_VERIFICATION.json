@@ -1,0 +1,99 @@
+{
+  "schema": "acagemm.ascend910b-remote.stdio-verification/v1",
+  "recordedAt": "2026-10-11T09:53:08.960687+00:00",
+  "environment": {
+    "platform": "Windows",
+    "node": "v22.23.2"
+  },
+  "tests": {
+    "command": [
+      "node",
+      "--test",
+      "tests/ascend910b-remote/stdio-test.mjs",
+      "tests/ascend910b-remote/deployment-boundary-test.mjs",
+      "tests/ascend910b-remote/remote-worker-test.mjs"
+    ],
+    "exitCode": 0,
+    "tests": 72,
+    "passed": 72,
+    "failed": 0,
+    "durationMs": 1916.4447,
+    "tap": "tests/ascend910b-remote/.cache/stdio-final.tap",
+    "tapSha256": "sha256:35dd87d49ec5f717205a760f42a9db7b133006de83c7dc0a22bd62a3e39a404c"
+  },
+  "syntax": {
+    "javascriptFiles": 18,
+    "pythonGrammar": "stdio-lock.py AST parsed without importing or executing fcntl",
+    "exitCode": 0
+  },
+  "claims": {
+    "stdioTransportImplemented": true,
+    "cpuProcessRestartReconciliationVerified": true,
+    "nativePuttyStarted": false,
+    "registryQueriedDuringTests": false,
+    "nativeLinuxFlockVerified": false,
+    "containerBoundaryInspected": false,
+    "sshChannelVerified": false,
+    "workerDeployed": false,
+    "hardwareExecuted": false,
+    "ready": false,
+    "liveHardware": false,
+    "publishable": false,
+    "fullReleaseVerified": false
+  },
+  "recoveryEvidence": "CPU process A used the original durable backend, submitted once, then exited zero before RPC settlement. New process B found the original task/request/payload/deadline without a second submit, queried without mutation and cancelled before execution. No model/accelerator process was claimed.",
+  "puttyReference": {
+    "url": "https://the.earth.li/~sgtatham/putty/0.80/putty-src.zip",
+    "archiveSha256": "404ce9602627895fa1d1a23def2ba84ff2a2b29f5085a29b09039d12eb2f9ea6",
+    "use": "Source read only; not installed or executed. Verified loghost sharing identity precedes new transport, -P0 preservation, proxy command and proxy exclusions.",
+    "localProofs": {
+      "tests/ascend910b-remote/.cache/putty-0.80-source-proof.txt": "sha256:62c7db0ba916f09659a7e411048be7e7072be52407222a940df72e6a1ad50aa2",
+      "tests/ascend910b-remote/.cache/putty-0.80-launch-proof.txt": "sha256:267ddce2008ae1edffdee3c0800a8b3836e56e0a6a4a2fdac517d0eff6690cfd"
+    }
+  },
+  "sourceFiles": {
+    "client-runtime/ascend910b-remote/channel-probe.mjs": "sha256:e0a2e2232ab98208f4cbfd774694fe28f73f8c005fa6415725cc6ce61858b851",
+    "client-runtime/ascend910b-remote/client.mjs": "sha256:e8b6f89e345f615c31bbc40b8a3e4483df9a87cb9cb0a747da560f7848979c58",
+    "client-runtime/ascend910b-remote/composition.mjs": "sha256:ac60d45a265463fd1b4c9f4111b3a8373c3a0e3c8594617ce111793b313da7c1",
+    "client-runtime/ascend910b-remote/CONNECTION.md": "sha256:6a2dedb04e17b2ce2186bed40b0ff90eb1bae115529058b0b8dea06d5c2fdeb5",
+    "client-runtime/ascend910b-remote/deployment-boundary.mjs": "sha256:01064bfa417ec636b3174a166dcd146692ac646f4ec1775189d8a7cec99c9212",
+    "client-runtime/ascend910b-remote/deployment.example.json": "sha256:f29aa5f7a4580e5b0d9ab120f121fbc86ddfbc351bb1bddccba2f325cac5c213",
+    "client-runtime/ascend910b-remote/DEPLOYMENT.md": "sha256:2c497f040bf72798d0f406b4cf57ab3bb716f82aadbfd4bc1b45c77ec58e2f5c",
+    "client-runtime/ascend910b-remote/framing.mjs": "sha256:ec8331c09be30399a174376264c3b759c7201484556a0bdfaf827ed7c1b48152",
+    "client-runtime/ascend910b-remote/owner-state.mjs": "sha256:c1ea2a2d74c130f16832875285707e714cfcb6807125b7f3385ae422787612bd",
+    "client-runtime/ascend910b-remote/ports.mjs": "sha256:50206e9c1ede564ff41038a4401c644973ae37ec8543271e66909ef9023b42a4",
+    "client-runtime/ascend910b-remote/protocol.mjs": "sha256:19ec2f734a21b4e6baa0926c5f19cd65ed26868c6d73823aff6b0660bbd999a9",
+    "client-runtime/ascend910b-remote/putty-stdio.mjs": "sha256:c41085d7bf535ce5ebc66b7c074d669687de10b5554e78b26a04818735e17971",
+    "client-runtime/ascend910b-remote/README.md": "sha256:91235a189acf555165f33c51d2d0a63f22fd33c9187bff10d7f18d52b1a0fba4",
+    "client-runtime/ascend910b-remote/rpc-journal.mjs": "sha256:c0c3caa4552b4025341bc6fd6a54e8bbb10383dff3bd4610ad096f8c2b3f08e1",
+    "client-runtime/ascend910b-remote/serve.mjs": "sha256:db8fca83b58dda2650980fb7952d0d2675f088b7d7367ecca9f883b5c395d10f",
+    "client-runtime/ascend910b-remote/stdio-lock.py": "sha256:0a4f9c7c03dc8380dcca0ce2711d6ff3b5d036b3107af2ba69761381a434aa72",
+    "client-runtime/ascend910b-remote/STDIO.md": "sha256:4a9b8fcb02cad879f784e4792f0aed29cc87e20ff1c3364febea51a2f658a3f9",
+    "client-runtime/ascend910b-remote/stdio.mjs": "sha256:8ac8f49343e618292f217eb475a131e84a804d816b33f41e082bc7ad1f39e33c",
+    "client-runtime/ascend910b-remote/worker.mjs": "sha256:bf15cc8b3636d7f51107008da57447b7db7ffc01cfa433a9c486b338dcaefc7c",
+    "tests/ascend910b-remote/.gitignore": "sha256:e98b489fc82363b3989c677a3dffa5bf13a21edfbb20581af7f1a32377273272",
+    "tests/ascend910b-remote/deployment-boundary-test.mjs": "sha256:44fafc19d1fbd2b4e9ba11f230439b23fa335c87d5ba7a7bc3208d7b4a570571",
+    "tests/ascend910b-remote/deployment-fixture.mjs": "sha256:d250410e30e7bb46d457539e5bd65dde73b5f6faa716655434e2311e80d0c3bb",
+    "tests/ascend910b-remote/README.md": "sha256:896b241835ba8d0120fbf71f53939389552453908a41796bdddf9069a3947ef1",
+    "tests/ascend910b-remote/remote-worker-test.mjs": "sha256:a7e68b55075a437f2899de7049622701d8ed1dcf9f519862c9d6abeed0a7167e",
+    "tests/ascend910b-remote/stdio-cpu-child.mjs": "sha256:a48ae6132e95f9d6abc73ad351086f0db3ad3ab12de52aeca75fe596e770f105",
+    "tests/ascend910b-remote/stdio-test.mjs": "sha256:cccb4cd0c4bca0f492a9aa62e64d1000f40b4c1f9a08851662a82bf90816a0d5"
+  },
+  "dependencyFiles": {
+    "client-runtime/operator-test-tool.mjs": "sha256:f90cd8ffa2d068b8a410f5339b9b369ad7259a3d2a9954c018e0d6ea88bfcc1c",
+    "client-runtime/local-c500-service-client.mjs": "sha256:8322d3e13f0e2caeeec9fa9c65b410e49217870990b130a8f361a27026a23eb2",
+    "client-runtime/execution-package-store.mjs": "sha256:6a3bb2b7788839fd7b4763aeaee1bbffa5e63040157827c6970d588e8b3d42a9",
+    "client-runtime/execution-package-contract.mjs": "sha256:078d8aef56d3bb7de3e56b0767b7446030b9a017dc6e1e47f61bc19f50dd2145",
+    "client-runtime/accelerator-package-adapter.mjs": "sha256:a94de4f9d67bb43a692ff7b425bb82d4a612c67fce2a466bb80a185399356968",
+    "client-runtime/platform-runtime.mjs": "sha256:9e3806ae91056114031b138b368a0eeed10e9b9eb2e9d1b9727451c17e609071"
+  },
+  "remaining": [
+    "User-reported shared login and trusted bastion hostkey",
+    "Two real harmless Koko channels using the prepared command",
+    "Actual exact-container/physical mount/UID inspection and source/control mounts",
+    "Installed Node/Python/fcntl/kernel/NFS lock compatibility",
+    "Observed CANN/torch_npu/toolchain and actual device qualification",
+    "Real cancel/release/reconnect and original Mission/Gate acceptance"
+  ],
+  "scope": "Only dedicated ascend910b-remote module and tests written; no shared composition, runner, SSH/OS/network settings, commit or push."
+}

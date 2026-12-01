@@ -504,7 +504,16 @@ try {
   };
   const claude = createClaudeClient({
     command: 'claude-test',
+    fenceRegistryDir: path.join(root, 'execution-retirement-fences'),
     bridgeDir: path.join(root, 'bridge'),
+    hostConfigDir: path.join(root, 'host-config'),
+    execFileImpl: (_command, args, _options, callback) => {
+      if (args[0] === 'auth' && args[1] === 'status') {
+        callback(null, JSON.stringify({ loggedIn: true }), '');
+      } else {
+        callback(new Error('Unexpected CLI probe in model-observation fixture.'), '', '');
+      }
+    },
     spawnImpl: adapterSpawnImpl,
     terminateProcessTreeImpl: async (child) => { if (child) child.kill(); },
   });

@@ -1,0 +1,405 @@
+{
+  "schemaVersion": "operator-studio.knowledge-import/v1",
+  "sourceKey": "official-cold-start-triton",
+  "entries": [
+    {
+      "key": "triton-softmax-row-fusion",
+      "title": "Softmax：融合行归约并保留非规则长度掩码",
+      "content": "上游官方教程提供与 torch.softmax 的正确性比较及性能对照；本项目未执行。教程面向行数据可容纳片上存储的矩阵；按 next_power_of_2 填充，并用越界掩码及负无穷保持 max/exp/sum 语义。tl.exp 为近似指数，原项目精度门槛不能改用教程容差。硬件资源、warp 数和计时结果不迁移到 C500；跨硬件仅使用列明的抽象方法。 本次本地修订将适用判断、单因素动作、机制预期和否定条件明确投递到hardwareIndependent.parts；已有等价实现时允许拒用。原来源版本不变，实际Agent采用和性能效果仍未验证。",
+      "scope": {
+        "tags": [],
+        "hardware": [],
+        "dtype": [],
+        "shape": {}
+      },
+      "knowledgeMetadata": {
+        "schemaVersion": "operator-studio.knowledge-metadata/v1",
+        "type": "method",
+        "provenance": {
+          "sourceType": "official-document",
+          "sources": [
+            {
+              "reference": "https://github.com/triton-lang/triton/blob/c1641abbb17a80b8c9cad1fa05b4c70d6ac260ab/python/tutorials/02-fused-softmax.py",
+              "version": "git:c1641abbb17a80b8c9cad1fa05b4c70d6ac260ab",
+              "digest": "4dbf82027df6149efaec19569e5b10b4c7600f53d4041dedc315a86c75b9141e"
+            }
+          ],
+          "processing": [
+            {
+              "method": "machine",
+              "actor": "Codex assistant — source-linked synthesis"
+            },
+            {
+              "method": "machine",
+              "actor": "Codex assistant — source/applicability review; no hardware test"
+            },
+            {
+              "method": "machine",
+              "actor": "Codex assistant — local actionability revision from frozen official source; no Agent or GPU execution"
+            },
+            {
+              "method": "machine",
+              "actor": "Codex assistant — explicit generic action and modification classification; not upstream execution evidence"
+            }
+          ]
+        },
+        "review": {
+          "status": "reviewed",
+          "reviewer": "Codex assistant — fixed-source and actionability review only",
+          "reviewedAt": "2026-10-23T17:37:46.425Z"
+        },
+        "applicability": {
+          "structures": [
+            "softmax",
+            "row-reduction"
+          ],
+          "dtypes": [],
+          "layouts": [],
+          "hardware": [],
+          "architectures": [],
+          "capabilities": [],
+          "software": [],
+          "shape": [],
+          "hardwareIndependent": {
+            "parts": [
+              "适用判断：先读当前Softmax源码。若max、减最大值、exp、sum和除法分别生成中间张量，可提出减少中间读写的假设；还需确认没有编译器替你融合。若已在同一kernel内完成整行计算并只写最终输出，融合已经实现，不将同一方法算作新优化；没有新瓶颈证据时不改。",
+              "下一轮动作：对尚未融合的行Softmax，只把上述五步合入一次行处理，保持数学、dtype、原oracle和固定case。块长覆盖整行，非规则列数的读取保留mask并以负无穷填充，写回也保留mask；先核对整行工作集和目标资源。不要同时改warp、流水线或容差。",
+              "机制与预期：官方naive_softmax显式保存中间结果，softmax_kernel在行内完成归约后写最终结果。候选应在源码和可用编译/调用证据中消除这些中间读写。源码表达式数量不等于实际kernel数量，也不能直接证明带宽瓶颈；减少实际读写是待验证机制，时延下降是另一个待验证结果。",
+              "否定与下一步：原非规则列数/极值case失败、近似exp超过原容差或资源超限，拒绝候选；原实现已融合或实际中间读写未减少，否定这次改动的机制。机制成立但可信端到端计时未改善，只否定本条件收益；计时不稳则保持未知。已有同条件否证不原样重试，不迁移上游硬件参数或加速比。"
+            ],
+            "basis": [
+              0
+            ]
+          }
+        },
+        "procedure": {
+          "action": "适用判断：先读当前Softmax源码。若max、减最大值、exp、sum和除法分别生成中间张量，可提出减少中间读写的假设；还需确认没有编译器替你融合。若已在同一kernel内完成整行计算并只写最终输出，融合已经实现，不将同一方法算作新优化；没有新瓶颈证据时不改。 下一轮动作：对尚未融合的行Softmax，只把上述五步合入一次行处理，保持数学、dtype、原oracle和固定case。块长覆盖整行，非规则列数的读取保留mask并以负无穷填充，写回也保留mask；先核对整行工作集和目标资源。不要同时改warp、流水线或容差。",
+          "expectedObservation": "机制与预期：官方naive_softmax显式保存中间结果，softmax_kernel在行内完成归约后写最终结果。候选应在源码和可用编译/调用证据中消除这些中间读写。源码表达式数量不等于实际kernel数量，也不能直接证明带宽瓶颈；减少实际读写是待验证机制，时延下降是另一个待验证结果。",
+          "failureCondition": "否定与下一步：原非规则列数/极值case失败、近似exp超过原容差或资源超限，拒绝候选；原实现已融合或实际中间读写未减少，否定这次改动的机制。机制成立但可信端到端计时未改善，只否定本条件收益；计时不稳则保持未知。已有同条件否证不原样重试，不迁移上游硬件参数或加速比。",
+          "validationMethod": "先以当前源码和冻结规格判定方法是否缺失、前提是否满足，再按条目列出的本地检查建立可证伪单因素计划。后续需要实测时，使用原独立oracle、完整case/profile、公共串行队列和原计时/稳定性门槛；保留未采用、失败及未知。模拟场景评分只证明内容可行动，不代表Agent已采用或性能已改善。"
+        },
+        "relations": [],
+        "taskApplicability": {
+          "method": "execution.fuse-stages",
+          "requiredChanges": [
+            "execution-boundary"
+          ]
+        },
+        "sourceEvidence": [
+          {
+            "sourceIndex": 0,
+            "locator": "python/tutorials/02-fused-softmax.py#L5-L7",
+            "text": "In this tutorial, you will write a fused softmax operation that is significantly faster\nthan PyTorch's native op for a particular class of matrices: those whose rows can fit in\nthe GPU's SRAM.",
+            "hardwareIndependent": true
+          },
+          {
+            "sourceIndex": 0,
+            "locator": "python/tutorials/02-fused-softmax.py#L93-L109",
+            "text": "        # The block size is the next power of two greater than n_cols, so we can fit each\n        # row in a single block\n        col_offsets = tl.arange(0, BLOCK_SIZE)\n        input_ptrs = row_start_ptr + col_offsets\n        # Load the row into SRAM, using a mask since BLOCK_SIZE may be > than n_cols\n        mask = col_offsets < n_cols\n        row = tl.load(input_ptrs, mask=mask, other=-float('inf'))\n        # Subtract maximum for numerical stability\n        row_minus_max = row - tl.max(row, axis=0)\n        # Note that exponentiation in Triton is fast but approximate (i.e., think __expf in CUDA)\n        numerator = tl.exp(row_minus_max)\n        denominator = tl.sum(numerator, axis=0)\n        softmax_output = numerator / denominator\n        # Write back output to DRAM\n        output_row_start_ptr = output_ptr + row_idx * output_row_stride\n        output_ptrs = output_row_start_ptr + col_offsets\n        tl.store(output_ptrs, softmax_output, mask=mask)",
+            "hardwareIndependent": true
+          }
+        ]
+      },
+      "evidenceRefs": [
+        "https://github.com/triton-lang/triton/blob/c1641abbb17a80b8c9cad1fa05b4c70d6ac260ab/python/tutorials/02-fused-softmax.py"
+      ]
+    },
+    {
+      "key": "triton-gemm-grouped-order",
+      "title": "GEMM：用分组程序顺序检验 L2 数据复用假设",
+      "content": "官方教程包含分块矩阵乘、边界掩码、autotune、与 PyTorch 比较和 cuBLAS/rocBLAS 计时。文中 A100 的 220→245 TFLOPS 是特定上游示例，未在本项目复现。GROUP_SIZE_M 分组改变输出块访问顺序以复用输入块；末组不足时须保留 group_size_m 的边界逻辑。分组参数和上游配置列表不是 C500 默认值。 本次本地修订将适用判断、单因素动作、机制预期和否定条件明确投递到hardwareIndependent.parts；已有等价实现时允许拒用。原来源版本不变，实际Agent采用和性能效果仍未验证。",
+      "scope": {
+        "tags": [],
+        "hardware": [],
+        "dtype": [],
+        "shape": {}
+      },
+      "knowledgeMetadata": {
+        "schemaVersion": "operator-studio.knowledge-metadata/v1",
+        "type": "method",
+        "provenance": {
+          "sourceType": "official-document",
+          "sources": [
+            {
+              "reference": "https://github.com/triton-lang/triton/blob/c1641abbb17a80b8c9cad1fa05b4c70d6ac260ab/python/tutorials/03-matrix-multiplication.py",
+              "version": "git:c1641abbb17a80b8c9cad1fa05b4c70d6ac260ab",
+              "digest": "f88a9506694c58d483ad3cdb4aa672c23df0300803bcfaca13b9396184825008"
+            }
+          ],
+          "processing": [
+            {
+              "method": "machine",
+              "actor": "Codex assistant — source-linked synthesis"
+            },
+            {
+              "method": "machine",
+              "actor": "Codex assistant — source/applicability review; no hardware test"
+            },
+            {
+              "method": "machine",
+              "actor": "Codex assistant — local actionability revision from frozen official source; no Agent or GPU execution"
+            },
+            {
+              "method": "machine",
+              "actor": "Codex assistant — restore explicit GEMM lexical subject after observed public-probe exclusion; no ranking or matcher change"
+            },
+            {
+              "method": "machine",
+              "actor": "Codex assistant — explicit generic action and modification classification; not upstream execution evidence"
+            }
+          ]
+        },
+        "review": {
+          "status": "reviewed",
+          "reviewer": "Codex assistant — fixed-source and actionability review only",
+          "reviewedAt": "2026-10-23T17:37:46.425Z"
+        },
+        "applicability": {
+          "structures": [
+            "gemm",
+            "matrix-multiplication"
+          ],
+          "dtypes": [],
+          "layouts": [],
+          "hardware": [],
+          "architectures": [],
+          "capabilities": [],
+          "software": [],
+          "shape": [],
+          "hardwareIndependent": {
+            "parts": [
+              "GEMM：适用判断：先读GEMM的pid到输出块坐标映射。行优先pid_m=pid//num_pid_n、pid_n=pid%num_pid_n且有多行多列输出块时，可检验相邻块输入复用。若当前已使用等价分组映射，或只有一个输出块，不能把同一分组法当新增优化；源码尚不能证明缓存是瓶颈。",
+              "GEMM：下一轮动作：只替换输出块遍历映射，固定tile、warp、stages、dtype、算术与边界处理。设组高G，group_id=pid//(G*num_pid_n)，first=group_id*G，g=min(num_pid_m-first,G)，local=pid%(G*num_pid_n)；映射为pid_m=first+local%g、pid_n=local//g。只遍历原grid范围；G是待选实验参数，不照搬上游G=8。",
+              "GEMM：上机前即可验证：在含末组不足G的块网格上枚举所有pid，新旧映射都必须各覆盖每个合法输出块一次，无重复、遗漏或越界；这只能证明索引覆盖，不能证明算术正确。期望实际相邻块更集中地复用输入；若无编译/缓存计数证据，缓存命中改善仍未知，不能仅凭源码或更快计时宣称机制已证实。",
+              "GEMM：否定与下一步：末组、非整除M/N/K或原正确性case失败即拒绝；混改tile/算术则不能归因于顺序。已实现同法、合法映射未变化或单输出块时不做重复候选。机制未变或可靠计时无收益，不继续重复同条件；计时不稳保留未知。性能须后续原公共队列和原门槛验证，不迁移A100跑分或承诺提速。"
+            ],
+            "basis": [
+              0
+            ]
+          }
+        },
+        "procedure": {
+          "action": "适用判断：先读GEMM的pid到输出块坐标映射。行优先pid_m=pid//num_pid_n、pid_n=pid%num_pid_n且有多行多列输出块时，可检验相邻块输入复用。若当前已使用等价分组映射，或只有一个输出块，不能把同一分组法当新增优化；源码尚不能证明缓存是瓶颈。 下一轮动作：只替换输出块遍历映射，固定tile、warp、stages、dtype、算术与边界处理。设组高G，group_id=pid//(G*num_pid_n)，first=group_id*G，g=min(num_pid_m-first,G)，local=pid%(G*num_pid_n)；映射为pid_m=first+local%g、pid_n=local//g。只遍历原grid范围；G是待选实验参数，不照搬上游G=8。",
+          "expectedObservation": "上机前即可验证：在含末组不足G的块网格上枚举所有pid，新旧映射都必须各覆盖每个合法输出块一次，无重复、遗漏或越界；这只能证明索引覆盖，不能证明算术正确。期望实际相邻块更集中地复用输入；若无编译/缓存计数证据，缓存命中改善仍未知，不能仅凭源码或更快计时宣称机制已证实。",
+          "failureCondition": "否定与下一步：末组、非整除M/N/K或原正确性case失败即拒绝；混改tile/算术则不能归因于顺序。已实现同法、合法映射未变化或单输出块时不做重复候选。机制未变或可靠计时无收益，不继续重复同条件；计时不稳保留未知。性能须后续原公共队列和原门槛验证，不迁移A100跑分或承诺提速。",
+          "validationMethod": "先以当前源码和冻结规格判定方法是否缺失、前提是否满足，再按条目列出的本地检查建立可证伪单因素计划。后续需要实测时，使用原独立oracle、完整case/profile、公共串行队列和原计时/稳定性门槛；保留未采用、失败及未知。模拟场景评分只证明内容可行动，不代表Agent已采用或性能已改善。"
+        },
+        "relations": [],
+        "taskApplicability": {
+          "method": "scheduling.group-output-blocks",
+          "requiredChanges": [
+            "output-block-order"
+          ]
+        },
+        "sourceEvidence": [
+          {
+            "sourceIndex": 0,
+            "locator": "python/tutorials/03-matrix-multiplication.py#L111-L135",
+            "text": "# One possible solution is to launch blocks in an order that promotes data reuse.\n# This can be done by 'super-grouping' blocks in groups of :code:`GROUP_M` rows before\n# switching to the next column:\n#\n#  .. code-block:: python\n#\n#    # Program ID\n#    pid = tl.program_id(axis=0)\n#    # Number of program ids along the M axis\n#    num_pid_m = tl.cdiv(M, BLOCK_SIZE_M)\n#    # Number of programs ids along the N axis\n#    num_pid_n = tl.cdiv(N, BLOCK_SIZE_N)\n#    # Number of programs in group\n#    num_pid_in_group = GROUP_SIZE_M * num_pid_n\n#    # Id of the group this program is in\n#    group_id = pid // num_pid_in_group\n#    # Row-id of the first program in the group\n#    first_pid_m = group_id * GROUP_SIZE_M\n#    # If `num_pid_m` isn't divisible by `GROUP_SIZE_M`, the last group is smaller\n#    group_size_m = min(num_pid_m - first_pid_m, GROUP_SIZE_M)\n#    # *Within groups*, programs are ordered in a column-major order\n#    # Row-id of the program in the *launch grid*\n#    pid_m = first_pid_m + ((pid % num_pid_in_group) % group_size_m)\n#    # Col-id of the program in the *launch grid*\n#    pid_n = (pid % num_pid_in_group) // group_size_m",
+            "hardwareIndependent": true
+          },
+          {
+            "sourceIndex": 0,
+            "locator": "python/tutorials/03-matrix-multiplication.py#L253-L264",
+            "text": "    # Map program ids `pid` to the block of C it should compute.\n    # This is done in a grouped ordering to promote L2 data reuse.\n    # See above `L2 Cache Optimizations` section for details.\n    pid = tl.program_id(axis=0)\n    num_pid_m = tl.cdiv(M, BLOCK_SIZE_M)\n    num_pid_n = tl.cdiv(N, BLOCK_SIZE_N)\n    num_pid_in_group = GROUP_SIZE_M * num_pid_n\n    group_id = pid // num_pid_in_group\n    first_pid_m = group_id * GROUP_SIZE_M\n    group_size_m = min(num_pid_m - first_pid_m, GROUP_SIZE_M)\n    pid_m = first_pid_m + ((pid % num_pid_in_group) % group_size_m)\n    pid_n = (pid % num_pid_in_group) // group_size_m",
+            "hardwareIndependent": true
+          }
+        ]
+      },
+      "evidenceRefs": [
+        "https://github.com/triton-lang/triton/blob/c1641abbb17a80b8c9cad1fa05b4c70d6ac260ab/python/tutorials/03-matrix-multiplication.py"
+      ]
+    },
+    {
+      "key": "triton-layernorm-fp32-reduction",
+      "title": "LayerNorm：归约精度、尾部掩码与工作集边界",
+      "content": "官方 LayerNorm 教程显式使用 float32 归约，计算均值、方差和 rstd，保留 epsilon、weight 和 bias；提供前向与反向正确性比较及 benchmark。它不是 RMSNorm 或 GroupNorm 的可替换 oracle。源码测试存在不代表本项目实测；融合大小限制及 CUDA 调度配置保持上游适用边界。",
+      "scope": {
+        "tags": [],
+        "hardware": [],
+        "dtype": [],
+        "shape": {}
+      },
+      "knowledgeMetadata": {
+        "schemaVersion": "operator-studio.knowledge-metadata/v1",
+        "type": "method",
+        "provenance": {
+          "sourceType": "official-document",
+          "sources": [
+            {
+              "reference": "https://github.com/triton-lang/triton/blob/c1641abbb17a80b8c9cad1fa05b4c70d6ac260ab/python/tutorials/05-layer-norm.py",
+              "version": "git:c1641abbb17a80b8c9cad1fa05b4c70d6ac260ab",
+              "digest": "241f9f74e2f18567b26f3b4cf9b9873ae859150ccd10976d65d38fe24896d1d2"
+            }
+          ],
+          "processing": [
+            {
+              "method": "machine",
+              "actor": "Codex assistant — source-linked synthesis"
+            },
+            {
+              "method": "machine",
+              "actor": "Codex assistant — source/applicability review; no hardware test"
+            }
+          ]
+        },
+        "review": {
+          "status": "reviewed",
+          "reviewer": "Codex assistant — source and applicability review only",
+          "reviewedAt": "2026-10-22T09:14:46.820Z"
+        },
+        "applicability": {
+          "structures": [
+            "layer-norm",
+            "row-reduction"
+          ],
+          "dtypes": [],
+          "layouts": [],
+          "hardware": [],
+          "architectures": [],
+          "capabilities": [],
+          "software": [],
+          "shape": [],
+          "hardwareIndependent": {
+            "parts": [
+              "归一化归约必须先锁定 LayerNorm/RMSNorm/GroupNorm 的公式区别；可检验 float32 累加及减少中间访存的假设，保留 epsilon、仿射参数、尾部掩码和输出 dtype。用原 oracle 与计时否证，不继承教程容量或容差。"
+            ],
+            "basis": [
+              0
+            ]
+          }
+        },
+        "procedure": {
+          "action": "对已有 LayerNorm 的行归约评估 float32 累加和融合，严格保留均值去中心化、epsilon 位置、仿射参数、尾部掩码与输出 dtype。",
+          "expectedObservation": "在半精度输入下，float32 归约可能改善数值误差；融合可能减少中间访存，须分别用原正确性与端到端计时证实。",
+          "failureCondition": "改变归一化公式、将 LayerNorm 误当 RMSNorm/GroupNorm、非规则长度失败或融合工作集过大时，放弃该实现。",
+          "validationMethod": "与本任务原独立 oracle 比较全部用例，单独记录精度与时间；后续设备工作仍走原公共队列，本次不执行教程。"
+        },
+        "relations": [],
+        "sourceEvidence": [
+          {
+            "sourceIndex": 0,
+            "locator": "python/tutorials/05-layer-norm.py#L65-L81",
+            "text": "    # Compute mean\n    mean = 0\n    _mean = tl.zeros([BLOCK_SIZE], dtype=tl.float32)\n    for off in range(0, N, BLOCK_SIZE):\n        cols = off + tl.arange(0, BLOCK_SIZE)\n        a = tl.load(X + cols, mask=cols < N, other=0.).to(tl.float32)\n        _mean += a\n    mean = tl.sum(_mean, axis=0) / N\n    # Compute variance\n    _var = tl.zeros([BLOCK_SIZE], dtype=tl.float32)\n    for off in range(0, N, BLOCK_SIZE):\n        cols = off + tl.arange(0, BLOCK_SIZE)\n        x = tl.load(X + cols, mask=cols < N, other=0.).to(tl.float32)\n        x = tl.where(cols < N, x - mean, 0.)\n        _var += x * x\n    var = tl.sum(_var, axis=0) / N\n    rstd = 1 / tl.sqrt(var + eps)",
+            "hardwareIndependent": true
+          },
+          {
+            "sourceIndex": 0,
+            "locator": "python/tutorials/05-layer-norm.py#L85-L95",
+            "text": "    # Normalize and apply linear transformation\n    for off in range(0, N, BLOCK_SIZE):\n        cols = off + tl.arange(0, BLOCK_SIZE)\n        mask = cols < N\n        w = tl.load(W + cols, mask=mask)\n        b = tl.load(B + cols, mask=mask)\n        x = tl.load(X + cols, mask=mask, other=0.).to(tl.float32)\n        x_hat = (x - mean) * rstd\n        y = x_hat * w + b\n        # Write output\n        tl.store(Y + cols, y, mask=mask)",
+            "hardwareIndependent": true
+          }
+        ]
+      },
+      "evidenceRefs": [
+        "https://github.com/triton-lang/triton/blob/c1641abbb17a80b8c9cad1fa05b4c70d6ac260ab/python/tutorials/05-layer-norm.py"
+      ]
+    },
+    {
+      "key": "triton-gemm-basic-blocked-construction",
+      "title": "GEMM：基础分块构造与精度、尾部边界",
+      "content": "补齐固定官方教程中基础分块乘累加的完整核心原文；参数和收益不迁移。本机Triton 3.2.0精度来源仅绑定安装包，未核对上游Git字节。parts给出自足的构造、适用/拒用及精度验证边界；它们是整理者建议，不是可运行kernel或本项目采用证据。",
+      "scope": {
+        "tags": [],
+        "hardware": [],
+        "dtype": [],
+        "shape": {}
+      },
+      "knowledgeMetadata": {
+        "schemaVersion": "operator-studio.knowledge-metadata/v1",
+        "type": "method",
+        "provenance": {
+          "sourceType": "official-document",
+          "sources": [
+            {
+              "reference": "https://github.com/triton-lang/triton/blob/c1641abbb17a80b8c9cad1fa05b4c70d6ac260ab/python/tutorials/03-matrix-multiplication.py",
+              "version": "git:c1641abbb17a80b8c9cad1fa05b4c70d6ac260ab",
+              "digest": "f88a9506694c58d483ad3cdb4aa672c23df0300803bcfaca13b9396184825008"
+            },
+            {
+              "reference": "installed-package://triton/3.2.0/triton/language/core.py",
+              "version": "package:triton==3.2.0; upstream-byte-match:unknown",
+              "digest": "6bd038079b94067d628eea9264530fec03d4d7027ff834e89b9d6fbc31ae8bd9"
+            }
+          ],
+          "processing": [
+            {
+              "method": "machine",
+              "actor": "Codex assistant — complete basic GEMM source construction review; not an execution or semantic-adoption result"
+            },
+            {
+              "method": "machine",
+              "actor": "Codex assistant — installed Triton 3.2.0 dot precision readback only; no import, device probe, network fetch or upstream-byte equivalence claim"
+            }
+          ]
+        },
+        "review": {
+          "status": "reviewed",
+          "reviewer": "Codex assistant — original excerpt identity and bounded curator inference review only",
+          "reviewedAt": "2026-10-24T20:34:21.665Z"
+        },
+        "applicability": {
+          "structures": [
+            "gemm",
+            "matrix-multiplication"
+          ],
+          "dtypes": [],
+          "layouts": [],
+          "hardware": [],
+          "architectures": [],
+          "capabilities": [],
+          "software": [],
+          "shape": [],
+          "hardwareIndependent": {
+            "parts": [
+              "GEMM（矩阵乘法）：原文与构造把(M,K)乘(K,N)划为ceil(M/BM)×ceil(N/BN)输出块；由行列/K坐标及stride定位A/B，每块以float32累加器循环K块做tl.dot，最后写回。M/N读地址取模，K尾部load须mask补0，C按原M/N坐标mask；M/N/K为正。零尺寸、任意stride/转置和大索引需另证，不能删case。简单块遍历即可，不附带grouping、split-K、warp或pipeline调优。",
+              "整理者假设与拒用：若当前源码/反馈显示广播乘积沿K归约会物化大中间量，且没有等价分块算法，可假设改为块内累加会消除它；源码差异不证明编译、实际执行、显存流量或提速。完整算法替换不属单因素局部改动，机制隔离未知。已有等价实现、矩阵语义/执行能力/版本精度不明、修改合同仅准单个数字或测试不可信时可全部拒用；不越合同、不造固定参数，不把引用或相对PyTorch加速算知识净收益。",
+              "精度与验收：原示例为FP16并转FP16，float32累加器不等于FP32乘法精度，不能授权当前float32任务采用默认TF32或改输出dtype。本机Triton 3.2.0原文记有NVIDIA TF32默认及环境覆盖，非跨硬件许可；须核当前版本支持的IEEE模式并保持所需输入/累加/输出dtype，其他版本或编译执行仍未知。使用原独立oracle、全部case/profile、原容差及性能/稳定性门槛和公共串行队列；错误即拒绝，未测/不稳保留未知。"
+            ],
+            "basis": [
+              0,
+              1
+            ]
+          }
+        },
+        "procedure": {
+          "action": "先核当前源码、反馈和修改合同；仅在缺少等价算法且允许完整替换时，按parts中的基础构造提出候选，不捆绑额外调优。",
+          "expectedObservation": "候选应出现可核对的分块累加与尾部处理；实际编译分支、流量和收益须另由可信执行证据判断。",
+          "failureCondition": "parts列明的适用、精度、边界或原门槛不满足即拒绝；算法整体替换及多条件变化不支持单因素归因。",
+          "validationMethod": "沿原产品入口绑定真实计划、源码差异、投递原文和反馈，区分外部新增信息、任务已知与自身经验；本条尚未采用或实测。"
+        },
+        "relations": [],
+        "sourceEvidence": [
+          {
+            "sourceIndex": 0,
+            "locator": "python/tutorials/03-matrix-multiplication.py#L31-L47",
+            "text": "# Roughly speaking, the kernel that we will write will implement the following blocked\n# algorithm to multiply a (M, K) by a (K, N) matrix:\n#\n#  .. code-block:: python\n#\n#    # Do in parallel\n#    for m in range(0, M, BLOCK_SIZE_M):\n#      # Do in parallel\n#      for n in range(0, N, BLOCK_SIZE_N):\n#        acc = zeros((BLOCK_SIZE_M, BLOCK_SIZE_N), dtype=float32)\n#        for k in range(0, K, BLOCK_SIZE_K):\n#          a = A[m : m+BLOCK_SIZE_M, k : k+BLOCK_SIZE_K]\n#          b = B[k : k+BLOCK_SIZE_K, n : n+BLOCK_SIZE_N]\n#          acc += dot(a, b)\n#        C[m : m+BLOCK_SIZE_M, n : n+BLOCK_SIZE_N] = acc\n#\n# where each iteration of the doubly-nested for-loop is performed by a dedicated Triton program instance.",
+            "hardwareIndependent": true
+          },
+          {
+            "sourceIndex": 0,
+            "locator": "python/tutorials/03-matrix-multiplication.py#L286-L307",
+            "text": "    offs_am = (pid_m * BLOCK_SIZE_M + tl.arange(0, BLOCK_SIZE_M)) % M\n    offs_bn = (pid_n * BLOCK_SIZE_N + tl.arange(0, BLOCK_SIZE_N)) % N\n    offs_k = tl.arange(0, BLOCK_SIZE_K)\n    a_ptrs = a_ptr + (offs_am[:, None] * stride_am + offs_k[None, :] * stride_ak)\n    b_ptrs = b_ptr + (offs_k[:, None] * stride_bk + offs_bn[None, :] * stride_bn)\n\n    # -----------------------------------------------------------\n    # Iterate to compute a block of the C matrix.\n    # We accumulate into a `[BLOCK_SIZE_M, BLOCK_SIZE_N]` block\n    # of fp32 values for higher accuracy.\n    # `accumulator` will be converted back to fp16 after the loop.\n    accumulator = tl.zeros((BLOCK_SIZE_M, BLOCK_SIZE_N), dtype=tl.float32)\n    for k in range(0, tl.cdiv(K, BLOCK_SIZE_K)):\n        # Load the next block of A and B, generate a mask by checking the K dimension.\n        # If it is out of bounds, set it to 0.\n        a = tl.load(a_ptrs, mask=offs_k[None, :] < K - k * BLOCK_SIZE_K, other=0.0)\n        b = tl.load(b_ptrs, mask=offs_k[:, None] < K - k * BLOCK_SIZE_K, other=0.0)\n        # We accumulate along the K dimension.\n        accumulator = tl.dot(a, b, accumulator)\n        # Advance the ptrs to the next K block.\n        a_ptrs += BLOCK_SIZE_K * stride_ak\n        b_ptrs += BLOCK_SIZE_K * stride_bk",
+            "hardwareIndependent": true
+          },
+          {
+            "sourceIndex": 0,
+            "locator": "python/tutorials/03-matrix-multiplication.py#L312-L320",
+            "text": "    c = accumulator.to(tl.float16)\n\n    # -----------------------------------------------------------\n    # Write back the block of the output matrix C with masks.\n    offs_cm = pid_m * BLOCK_SIZE_M + tl.arange(0, BLOCK_SIZE_M)\n    offs_cn = pid_n * BLOCK_SIZE_N + tl.arange(0, BLOCK_SIZE_N)\n    c_ptrs = c_ptr + stride_cm * offs_cm[:, None] + stride_cn * offs_cn[None, :]\n    c_mask = (offs_cm[:, None] < M) & (offs_cn[None, :] < N)\n    tl.store(c_ptrs, c, mask=c_mask)",
+            "hardwareIndependent": true
+          },
+          {
+            "sourceIndex": 1,
+            "locator": "triton/language/core.py#L1530-L1543",
+            "text": "    :param input_precision: How to exercise the Tensor Cores for f32 x f32. If\n      the device does not have Tensor Cores or the inputs are not of dtype f32,\n      this option is ignored. For devices that do have tensor cores, the\n      default precision is tf32.\n    :type input_precision: string. Available options for nvidia: :code:`\"tf32\"`, :code:`\"tf32x3\"`, :code:`\"ieee\"`. Default: :code:`\"tf32\"`. Avaliable options for amd: :code:`\"ieee\"`.\n    :param allow_tf32: *Deprecated.* If true, input_precision is set to \"tf32\".\n      Only one of :code:`input_precision` and :code:`allow_tf32` can be\n      specified (i.e. at least one must be :code:`None`).\n    \"\"\"\n    assert input_precision is None or allow_tf32 is None, \"Only one of input_precision and allow_tf32 can be specified\"\n    if input_precision is None:\n        supports_tf32 = _builder and \"tf32\" in _builder.options.allowed_dot_input_precisions\n        default_precision = \"tf32\" if (supports_tf32 and (allow_tf32 or allow_tf32 is None)) else \"ieee\"\n        input_precision = os.getenv(\"TRITON_F32_DEFAULT\", default_precision)",
+            "hardwareIndependent": false
+          }
+        ]
+      },
+      "evidenceRefs": [
+        "https://github.com/triton-lang/triton/blob/c1641abbb17a80b8c9cad1fa05b4c70d6ac260ab/python/tutorials/03-matrix-multiplication.py",
+        "installed-package://triton/3.2.0/triton/language/core.py"
+      ]
+    }
+  ]
+}

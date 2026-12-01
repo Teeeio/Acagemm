@@ -81,4 +81,46 @@ assert.throws(() => assertProductionPreflight({
   runtime: { ...fullSimulationDoctor.runtime, testBackend: { ...fullSimulationDoctor.runtime.testBackend, device: 'C500' } },
 }), /mock C550 backend/);
 
+// The local NVIDIA backend is judged on the capability it actually claims. The
+// point of this block is as much about what is NOT required as what is: the
+// C550-only checks (mx-smi, the frozen C550 stack versions, the C550 smoke test)
+// must not appear here, because requiring them is exactly what made the real
+// local GPU unreachable from the production entry.
+const sharedGpuDoctor = {
+  executionMode: 'local-shared-gpu',
+  runtime: { runtime: { mode: 'claude-code', connected: true }, testBackend: { kind: 'local-shared-gpu', device: 'NVIDIA GPU', mock: false, liveHardware: true, publishable: false } },
+  checks: { python: { status: 'ok' }, cuda: { status: 'ok', detail: 'NVIDIA GeForce RTX 3060 Laptop GPU / sm86' } },
+};
+assert.equal(assertProductionPreflight(sharedGpuDoctor), sharedGpuDoctor);
+// Accepted even though mx-smi, C550 stack and the C550 smoke test are absent,
+// which is the whole difference from the C550 branch.
+const c550ChecksAbsent = {
+  ...sharedGpuDoctor,
+  checks: { ...sharedGpuDoctor.checks, mxSmi: { status: 'missing' }, stack: { status: 'mismatch' }, cudaSmoke: { status: 'failed' } },
+};
+assert.equal(assertProductionPreflight(c550ChecksAbsent), c550ChecksAbsent);
+
+const sharedGpuFailure = (patch, pattern) => assert.throws(
+  () => assertProductionPreflight({ ...sharedGpuDoctor, ...patch }),
+  pattern,
+);
+sharedGpuFailure({ runtime: { ...sharedGpuDoctor.runtime, testBackend: { ...sharedGpuDoctor.runtime.testBackend, mock: true } } }, /不是本机实机/);
+sharedGpuFailure({ runtime: { ...sharedGpuDoctor.runtime, testBackend: { ...sharedGpuDoctor.runtime.testBackend, liveHardware: false } } }, /不是本机实机/);
+sharedGpuFailure({ runtime: { ...sharedGpuDoctor.runtime, testBackend: { ...sharedGpuDoctor.runtime.testBackend, publishable: true } } }, /publishable=false/);
+// Fail closed: an unmarked descriptor is not accepted as publication authority.
+sharedGpuFailure({ runtime: { ...sharedGpuDoctor.runtime, testBackend: { device: 'NVIDIA GPU', mock: false, liveHardware: true } } }, /publishable=false/);
+// The regression this guards: a runtime spawned without the selected backend
+// reports the C550 release default and calls itself publishable, while the
+// device actually executing is the local NVIDIA one.
+sharedGpuFailure({
+  runtime: { ...sharedGpuDoctor.runtime, testBackend: { kind: 'local-c500', device: 'C550', mock: false, liveHardware: true, executionMode: 'real-c550', publishable: true } },
+}, /不是 local-shared-gpu/);
+sharedGpuFailure({ checks: { ...sharedGpuDoctor.checks, python: { status: 'missing' } } }, /Python 不可用/);
+sharedGpuFailure({ checks: { ...sharedGpuDoctor.checks, cuda: { status: 'failed', detail: 'CUDA unavailable' } } }, /CUDA 运行时 smoke test 未通过/);
+// A disconnected agent runtime still blocks, exactly as on the C550 path.
+sharedGpuFailure({ runtime: { ...sharedGpuDoctor.runtime, runtime: { mode: 'claude-code', connected: false } } }, /未连接/);
+const offlineAgentDoctor = { ...sharedGpuDoctor, runtime: { ...sharedGpuDoctor.runtime, runtime: { mode: 'unavailable', connected: false } } };
+assert.equal(assertProductionPreflight(offlineAgentDoctor, { requireAgent: false }), offlineAgentDoctor, 'testing a frozen artifact does not need a connected generation provider');
+assert.throws(() => assertProductionPreflight({ ...offlineAgentDoctor, checks: { ...offlineAgentDoctor.checks, cuda: { status: 'failed' } } }, { requireAgent: false }), /CUDA 运行时 smoke test 未通过/, 'test-only preflight still requires the execution backend');
+
 console.log('[muxi-device] C550 detection and production preflight passed');

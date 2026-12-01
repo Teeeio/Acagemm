@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
-import { renderWorkflowSummary } from '../tools/local-c500-tester/workflow-summary.mjs';
+import { renderWorkflowSummary, readEvidenceDecision } from '../tools/local-c500-tester/workflow-summary.mjs';
 import { evaluateAcceptGate } from '../client-runtime/accept-gate.mjs';
+import { completeCorrectness } from '../client-runtime/correctness-coverage.mjs';
 
 // The summary is a read-only projection of the versioned evidence decision. The
 // fixtures below bind the real production decision value produced by
@@ -22,7 +23,7 @@ const tasks = [100, 92, 84, 75].map((value, index) => ({
 }));
 
 const resultFor = (environment) => ({
-  benchmark: [{ profile: 'primary', environment: 'MetaX C550', value: 41.8, unit: 'us', correctness: { passed: true, total: 24 } }],
+  benchmark: [{ profile: 'primary', environment: 'MetaX C550', value: 41.8, unit: 'us', correctness: completeCorrectness(24) }],
   environment,
   tracer: { format: 'operator-trace/v1', status: 'completed', events: [] },
   profiler: { format: 'operator-profile/v1', status: 'completed', metrics: { kernelDurationUs: 12.5 } },
@@ -59,7 +60,7 @@ const stateFor = () => ({
   assert.match(report, /Result: PASS（采用 allowed \/ 发布 blocked）/);
   assert.doesNotMatch(report, /PASS \(simulation only\)/);
   // The six decision items are all rendered from the same bound decision value.
-  assert.match(report, /- decision    operator-studio\.evidence-decision\/v1 · policy operator-studio\.evidence-policy\/2026-09-12/);
+  assert.ok(report.includes(`- decision    ${gate.decision.schemaVersion} · policy ${gate.decision.policyVersion}`));
   assert.match(report, new RegExp(`- binding     candidate=${CANDIDATE} run=${RUN}`));
   assert.match(report, /- execution   simulation\(仿真执行\) · liveHardware=false · source=simulation/);
   assert.match(report, /- correctness passed=true/);
@@ -106,4 +107,19 @@ const stateFor = () => ({
   assert.match(report, /历史报告缺少版本化决策，发布状态 unknown，不得视为可发布/);
   assert.doesNotMatch(report, /PASS（采用/);
   console.log('[workflow-summary] legacy record without decision stays explicitly unknown and nonpublishable');
+}
+
+// Known policy identities render existing DTOs without recomputing their verdict.
+// Unknown policies remain unknown, including an otherwise complete current DTO.
+{
+  const gate = evaluateAcceptGate(stateFor(), resultFor({ source: 'simulation', service: 'simulation-runner', executionMode: 'full-simulation', liveHardware: false }));
+  const before = structuredClone(gate.decision);
+  assert.equal(readEvidenceDecision(gate.decision).policyVersion, gate.decision.policyVersion);
+  for (const policyVersion of ['operator-studio.evidence-policy/2026-09-12', 'operator-studio.evidence-policy/2026-10-18']) {
+    const old = { ...structuredClone(gate.decision), policyVersion };
+    assert.equal(readEvidenceDecision(old).policyVersion, policyVersion);
+  }
+  assert.equal(readEvidenceDecision({ ...gate.decision, policyVersion: 'unknown-policy' }), null);
+  assert.equal(readEvidenceDecision({ ...gate.decision, policyVersion: null }), null);
+  assert.deepEqual(gate.decision, before);
 }

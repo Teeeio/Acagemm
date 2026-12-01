@@ -76,6 +76,9 @@ import { createExperienceRepository } from '../client-runtime/experience-reposit
 import { createExperienceService } from '../client-runtime/application/experience-service.mjs';
 import { createExperienceApiService } from '../client-runtime/application/experience-api-service.mjs';
 import { createRoundExperienceService } from '../client-runtime/application/round-experience-service.mjs';
+import { canonicalJson, contentDigest } from '../client-runtime/execution-package-contract.mjs';
+import { createSemanticSnapshot, freezeSemanticSnapshot } from '../client-runtime/semantic-snapshot.mjs';
+import { normalizeMissionTestMatrix } from '../client-runtime/test-spec.mjs';
 import {
   EXPERIENCE_SELECTION_POLICY_VERSION, formatExperienceContext,
 } from '../client-runtime/experience-contract.mjs';
@@ -175,6 +178,14 @@ const failureOf = (issues) => (Array.isArray(issues) ? issues : []).map(String);
 const mission = Object.freeze({
   id: MISSION_ID, projectId: PROJECT_ID, operator: 'vector_add', tags: [],
   hardware: ['nvidia-gpu'], architecture: ['sm86'], goal: GOAL,
+  // Source-bound CPU fixture, never a live execution or a performance qualification.
+  semanticSnapshot: freezeSemanticSnapshot(createSemanticSnapshot({ mission: {
+    id: MISSION_ID, operator: 'vector_add', testMatrix: normalizeMissionTestMatrix({ correctnessCases: 4,
+      correctness: { tensors: { inputs: ['x', 'y'].map(name => ({ name, dtype: 'float32', shape: ['N'] })),
+        outputs: [{ name: 'out', dtype: 'float32', shape: ['N'] }] } },
+      benchmark: { shapes: [['primary', 17], ['small', 1], ['boundary', 33]].map(([name, N]) => ({ name, dims: { N }, inputShapes: { x: [N], y: [N] } })) },
+    }),
+  } }), { now: new Date(FIXED_CLOCK).toISOString() }),
 });
 const stateFor = () => ({
   activeMissionId: MISSION_ID,
@@ -271,7 +282,13 @@ const reviewedSm86UnitIds = (snapshot) => (snapshot.units ?? [])
 const roundServiceFor = (experienceService, extra = {}) => createRoundExperienceService({
   experienceService,
   resolveAccess: ({ mission: owner }) => ({ projectId: owner.projectId, allowedProjectIds: [] }),
-  verifyObservationEvidence: async ({ observation }) => ({ verified: true, evidence: observation.evidence, summary: 'In-memory verification receipt.' }),
+  verifyObservationEvidence: async ({ observation }) => ({ verified: true, evidence: observation.evidence, summary: 'In-memory verification receipt.',
+    scopeSource: { evidence: structuredClone(observation.evidence),
+      packageDigest: `sha256:${observation.evidence.packageDigest.replace(/^sha256:/u, '')}`,
+      acceptance: { digest: `sha256:${observation.evidence.acceptanceDigest.replace(/^sha256:/u, '')}`,
+        semanticDigest: mission.semanticSnapshot.digest, testSpecDigest: contentDigest(canonicalJson(mission.semanticSnapshot.testSpec)) },
+      testSpec: structuredClone(mission.semanticSnapshot.testSpec) },
+  }),
   timers: { setTimeout, clearTimeout },
   timeoutMs: 2000,
   ...extra,

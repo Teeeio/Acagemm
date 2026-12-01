@@ -1,0 +1,28 @@
+{
+  "schema": "operator-studio.ascend-deployment/v1",
+  "workerId": "ascend-worker-proposed",
+  "controllerId": "runtime-proposed",
+  "container": {
+    "id": "8e134b328e21945c0fedd0bf92350ee9d07c1d791485b596fb40da031d90ae88",
+    "name": "acagemm-tilelang-replica-20261011-0713",
+    "image": "REPLACE_WITH_INSPECTED_IMAGE_SHA256"
+  },
+  "approvedHostRoot": "/public-flash/wzp",
+  "hostProjectRoot": "/public-flash/wzp/ascend-worker-20261011-a",
+  "projectRoot": "/public-flash/wzp/ascend-worker-20261011-a",
+  "uid": null,
+  "readOnlyBinds": [
+    {
+      "source": "/public-flash/wzp/ascend-worker-20261011-a/source",
+      "destination": "/public-flash/wzp/ascend-worker-20261011-a/source"
+    },
+    {
+      "source": "/public-flash/wzp/ascend-worker-20261011-a/control",
+      "destination": "/public-flash/wzp/ascend-worker-20261011-a/control"
+    }
+  ],
+  "transport": {
+    "kind": "ssh-exec-stdio",
+    "state": "unconfirmed"
+  }
+}

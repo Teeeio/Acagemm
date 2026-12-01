@@ -1,0 +1,669 @@
+{
+  "schemaVersion": "operator-studio.knowledge-import/v1",
+  "sourceKey": "official-pointwise-guidance",
+  "entries": [
+    {
+      "key": "silu-tile-delta",
+      "title": "SiLU：已融合源码的单因素元素块试验",
+      "content": "SiLU：适用前提是绑定的float32连续x及同形fresh输出，原公式out=x*sigmoid(x)。当前3684B父本已有单kernel、exp2、EVEN尾部分支，不能再次把融合或exp2替换算新增方法；公式/规格/父源码摘要不符即拒用。\nSiLU：最小动作仅检验一个BLOCK_SIZE候选，保持NUM_WARPS=4、原exp2及其常量、dtype、指针/算术、输出分配均不变；这是整理者由官方program_id/块/grid机制提出的假设，不是上游C500参数建议，也不预设最优值。\nSiLU：块变化时grid仍须按ceil(numel/BLOCK_SIZE)，每个元素恰好读写一次；EVEN条件必须按新块重新计算，非整除尾部保留load/store mask。BLOCK=2048是当前源码事实，不是通用推荐；不以块数推断GPU占用率或带宽瓶颈。\nSiLU：否定条件包括尾部/极值/原任一case或profile失败、精度/算术改变或无合法源码差异；若需要同时改warps或exp实现则不算此单因素试验。源码覆盖成立不能证明实际编译、加载或收益；可靠无收益保留原实现，计时不稳保持未知。\nSiLU：实际执行前还需核修改合同和预算；本轮只核资料与召回，未运行模型、GPU或端到端测试。后续必须保留原oracle/全部矩阵/容差与稳定性Gate，不缓存答案、不改输入、不把资料引用数当采用或收益。\n沿原独立oracle、全部固定case/profile、原容差/稳定性/Gate和公共串行队列验证；本条仅为待检验建议，当前没有新增编译、Agent采用或性能证据，不以相对PyTorch提速作为知识收益。",
+      "scope": {
+        "operator": "silu",
+        "tags": [],
+        "hardware": [],
+        "dtype": [
+          "float32"
+        ],
+        "shape": {}
+      },
+      "knowledgeMetadata": {
+        "schemaVersion": "operator-studio.knowledge-metadata/v1",
+        "type": "method",
+        "provenance": {
+          "sourceType": "human-curation",
+          "sources": [
+            {
+              "reference": "https://github.com/triton-lang/triton/blob/c1641abbb17a80b8c9cad1fa05b4c70d6ac260ab/python/tutorials/01-vector-add.py",
+              "version": "git:c1641abbb17a80b8c9cad1fa05b4c70d6ac260ab",
+              "digest": "842430949e0ccde4fbce07606cce3ac4bac36bf21b2b12619a31b795ca4029b3"
+            },
+            {
+              "reference": "https://github.com/pytorch/pytorch/blob/v2.8.0/torch/nn/modules/activation.py",
+              "version": "tag:v2.8.0",
+              "digest": "79dfe46d31be2e8e8ce68908838f42eb83ecc2ffb364e065149d112c8afc8e02"
+            },
+            {
+              "reference": "output/agent-capability-20261025/continuation-6/audit-readback/experiment/evidence/slot-01/data/mock-db.json",
+              "version": "original-frozen-task",
+              "digest": "efb60953d097c848a7fb868f814891438e84c87fb17bf9f2d077c69d96d4cd91"
+            }
+          ],
+          "processing": [
+            {
+              "method": "machine",
+              "actor": "Codex source-linked curation: official pointwise mapping and definition plus exact original task; no hardware or Agent execution"
+            },
+            {
+              "method": "machine",
+              "actor": "Codex explicit source/version applicability review; changes are curator hypotheses, not upstream C500 results"
+            }
+          ]
+        },
+        "review": {
+          "status": "reviewed",
+          "reviewer": "Codex fixed-source, formula, source-precondition review only; not device validation",
+          "reviewedAt": "2026-10-27T03:52:13.620Z"
+        },
+        "applicability": {
+          "structures": [],
+          "dtypes": [
+            "float32"
+          ],
+          "layouts": [],
+          "hardware": [],
+          "architectures": [],
+          "capabilities": [],
+          "software": [],
+          "shape": [],
+          "operators": [
+            "silu"
+          ],
+          "semanticContractDigests": [
+            "3cfeed72a3d272aef093ba552c2f7b29e027c16ec336e3ade0a22a11354c477f"
+          ],
+          "testSpecDigests": [
+            "d2a7c470c42e9215938115c0ed4fa71c3172c264852b02be48ddea13ff848b76"
+          ],
+          "sourceDigests": [
+            "8b636607207f4f0494d22947f4ea88db2383d2d1d8661fb8499169891ace96a8"
+          ],
+          "hardwareIndependent": {
+            "parts": [
+              "SiLU：适用前提是绑定的float32连续x及同形fresh输出，原公式out=x*sigmoid(x)。当前3684B父本已有单kernel、exp2、EVEN尾部分支，不能再次把融合或exp2替换算新增方法；公式/规格/父源码摘要不符即拒用。",
+              "SiLU：最小动作仅检验一个BLOCK_SIZE候选，保持NUM_WARPS=4、原exp2及其常量、dtype、指针/算术、输出分配均不变；这是整理者由官方program_id/块/grid机制提出的假设，不是上游C500参数建议，也不预设最优值。",
+              "SiLU：块变化时grid仍须按ceil(numel/BLOCK_SIZE)，每个元素恰好读写一次；EVEN条件必须按新块重新计算，非整除尾部保留load/store mask。BLOCK=2048是当前源码事实，不是通用推荐；不以块数推断GPU占用率或带宽瓶颈。",
+              "SiLU：否定条件包括尾部/极值/原任一case或profile失败、精度/算术改变或无合法源码差异；若需要同时改warps或exp实现则不算此单因素试验。源码覆盖成立不能证明实际编译、加载或收益；可靠无收益保留原实现，计时不稳保持未知。",
+              "SiLU：实际执行前还需核修改合同和预算；本轮只核资料与召回，未运行模型、GPU或端到端测试。后续必须保留原oracle/全部矩阵/容差与稳定性Gate，不缓存答案、不改输入、不把资料引用数当采用或收益。"
+            ],
+            "basis": [
+              0,
+              1,
+              2
+            ]
+          }
+        },
+        "procedure": {
+          "action": "对精确绑定且已有融合的SiLU父本，只改变一个BLOCK_SIZE，冻结NUM_WARPS、exp2路径与其余算术；重新核grid、EVEN与尾mask。",
+          "expectedObservation": "应看到块划分的单一源码差异与完整元素覆盖；编译路径和收益均待后续可信证据。",
+          "failureCondition": "精度/尾部/原case失败，或混改warps/exp/算术，拒绝候选；计时不稳不作收益结论。",
+          "validationMethod": "沿原独立oracle、全部固定case/profile、原容差/稳定性/Gate和公共串行队列验证；本条仅为待检验建议，当前没有新增编译、Agent采用或性能证据，不以相对PyTorch提速作为知识收益。"
+        },
+        "relations": [],
+        "taskApplicability": {
+          "method": "pointwise.resize-tile",
+          "requiredChanges": [
+            "tile-shape"
+          ]
+        },
+        "sourceEvidence": [
+          {
+            "sourceIndex": 0,
+            "locator": "python/tutorials/01-vector-add.py#L44-L54",
+            "text": "    block_start = pid * BLOCK_SIZE\n    offsets = block_start + tl.arange(0, BLOCK_SIZE)\n    # Create a mask to guard memory operations against out-of-bounds accesses.\n    mask = offsets < n_elements\n    # Load x and y from DRAM, masking out any extra elements in case the input is not a\n    # multiple of the block size.\n    x = tl.load(x_ptr + offsets, mask=mask)\n    y = tl.load(y_ptr + offsets, mask=mask)\n    output = x + y\n    # Write x + y back to DRAM.\n    tl.store(output_ptr + offsets, output, mask=mask)",
+            "hardwareIndependent": true
+          },
+          {
+            "sourceIndex": 0,
+            "locator": "python/tutorials/01-vector-add.py#L70-L75",
+            "text": "    grid = lambda meta: (triton.cdiv(n_elements, meta['BLOCK_SIZE']), )\n    # NOTE:\n    #  - Each torch.tensor object is implicitly converted into a pointer to its first element.\n    #  - `triton.jit`'ed functions can be indexed with a launch grid to obtain a callable GPU kernel.\n    #  - Don't forget to pass meta-parameters as keywords arguments.\n    add_kernel[grid](x, y, output, n_elements, BLOCK_SIZE=1024)",
+            "hardwareIndependent": true
+          },
+          {
+            "sourceIndex": 1,
+            "locator": "torch/nn/modules/activation.py#L398-L416",
+            "text": "    r\"\"\"Applies the Sigmoid Linear Unit (SiLU) function, element-wise.\n\n    The SiLU function is also known as the swish function.\n\n    .. math::\n        \\text{silu}(x) = x * \\sigma(x), \\text{where } \\sigma(x) \\text{ is the logistic sigmoid.}\n\n    .. note::\n        See `Gaussian Error Linear Units (GELUs) <https://arxiv.org/abs/1606.08415>`_\n        where the SiLU (Sigmoid Linear Unit) was originally coined, and see\n        `Sigmoid-Weighted Linear Units for Neural Network Function Approximation\n        in Reinforcement Learning <https://arxiv.org/abs/1702.03118>`_ and `Swish:\n        a Self-Gated Activation Function <https://arxiv.org/abs/1710.05941v1>`_\n        where the SiLU was experimented with later.\n\n    Shape:\n        - Input: :math:`(*)`, where :math:`*` means any number of dimensions.\n        - Output: :math:`(*)`, same shape as the input.\n",
+            "hardwareIndependent": true
+          },
+          {
+            "sourceIndex": 2,
+            "locator": "missions[id=MIS_MVOVP98N].semanticSnapshot.semanticContract.math.formula",
+            "text": "out = x * sigmoid(x)",
+            "hardwareIndependent": true
+          }
+        ]
+      },
+      "evidenceRefs": [
+        "https://github.com/triton-lang/triton/blob/c1641abbb17a80b8c9cad1fa05b4c70d6ac260ab/python/tutorials/01-vector-add.py",
+        "https://github.com/pytorch/pytorch/blob/v2.8.0/torch/nn/modules/activation.py",
+        "output/agent-capability-20261025/continuation-6/audit-readback/experiment/evidence/slot-01/data/mock-db.json"
+      ]
+    },
+    {
+      "key": "bias-gelu-exact-initial",
+      "title": "Bias GELU：精确公式的初始按列广播融合",
+      "content": "Bias GELU：仅适用于绑定的154B PyTorch seed、x[M,N]与bias[N]、float32连续输入及fresh同形输出。冻结公式z=x+bias; out=0.5*z*(1+erf(z/sqrt(2)))是exact GELU；tanh近似、bias按M广播、其他dtype或合同未知不得套用。\nBias GELU：初始构造可将每个元素的bias加法和exact GELU放入一次点处理；扁平索引j=offset%N读取bias[j]，x/out沿offset寻址，所有访问保留numel尾mask。输出另行分配、不改x/bias；已有等价融合kernel时拒绝重复首次融合。\nBias GELU：保留exact erf或经原门槛验证的数学等价erfc表达；官方GELU原文把none与tanh选项分开，不能因实现方便改用tanh、低精度或放宽容差。oracle可在float64计算z，不宣称它强制z处float32舍入；候选依原float32合同和固定误差门槛判定。\nBias GELU：预期源码消除PyTorch算子fallback与显式中间张量，但源码表达式数不证明实际kernel数或访存收益。任一原case/profile、bias广播、极值、尾部或exact精度失败即拒绝；完整算法构造不声称单因素性能归因。\nBias GELU：此条只支持初建且绑定seed；未测试的已融合候选也不重复投此构造。保留原独立oracle、全部固定矩阵、fresh输出与不缓存约束；执行需另行批准，本轮只有知识整理与召回验证。\n沿原独立oracle、全部固定case/profile、原容差/稳定性/Gate和公共串行队列验证；本条仅为待检验建议，当前没有新增编译、Agent采用或性能证据，不以相对PyTorch提速作为知识收益。",
+      "scope": {
+        "operator": "bias_gelu",
+        "tags": [],
+        "hardware": [],
+        "dtype": [
+          "float32"
+        ],
+        "shape": {}
+      },
+      "knowledgeMetadata": {
+        "schemaVersion": "operator-studio.knowledge-metadata/v1",
+        "type": "method",
+        "provenance": {
+          "sourceType": "human-curation",
+          "sources": [
+            {
+              "reference": "https://github.com/triton-lang/triton/blob/c1641abbb17a80b8c9cad1fa05b4c70d6ac260ab/python/tutorials/01-vector-add.py",
+              "version": "git:c1641abbb17a80b8c9cad1fa05b4c70d6ac260ab",
+              "digest": "842430949e0ccde4fbce07606cce3ac4bac36bf21b2b12619a31b795ca4029b3"
+            },
+            {
+              "reference": "https://github.com/pytorch/pytorch/blob/v2.8.0/torch/nn/modules/activation.py",
+              "version": "tag:v2.8.0",
+              "digest": "79dfe46d31be2e8e8ce68908838f42eb83ecc2ffb364e065149d112c8afc8e02"
+            },
+            {
+              "reference": "output/agent-capability-20261025/continuation-6/audit-readback/experiment/evidence/slot-02/data/mock-db.json",
+              "version": "original-frozen-task",
+              "digest": "b60fd84978474e37b07a7f6ac5c423f895b65fc473495714a5a9ba2a267799ca"
+            }
+          ],
+          "processing": [
+            {
+              "method": "machine",
+              "actor": "Codex source-linked curation: official pointwise mapping and definition plus exact original task; no hardware or Agent execution"
+            },
+            {
+              "method": "machine",
+              "actor": "Codex explicit source/version applicability review; changes are curator hypotheses, not upstream C500 results"
+            }
+          ]
+        },
+        "review": {
+          "status": "reviewed",
+          "reviewer": "Codex fixed-source, formula, source-precondition review only; not device validation",
+          "reviewedAt": "2026-10-27T03:52:13.620Z"
+        },
+        "applicability": {
+          "structures": [],
+          "dtypes": [
+            "float32"
+          ],
+          "layouts": [],
+          "hardware": [],
+          "architectures": [],
+          "capabilities": [],
+          "software": [],
+          "shape": [],
+          "operators": [
+            "bias_gelu"
+          ],
+          "semanticContractDigests": [
+            "16c0a0c4a2cf9cfbb6d0074ce127c8ca8523fbe818745ec2cb0fb50d0c49078e"
+          ],
+          "testSpecDigests": [
+            "0b13851a90f642905a16ebf476bb25afceaf75cfc1843bccec84d8820bd5de10"
+          ],
+          "sourceDigests": [
+            "63c3fac5d63e3cde967de6e4483bfa6ce211ff4a6886e77e48299e73fe12c6eb"
+          ],
+          "hardwareIndependent": {
+            "parts": [
+              "Bias GELU：仅适用于绑定的154B PyTorch seed、x[M,N]与bias[N]、float32连续输入及fresh同形输出。冻结公式z=x+bias; out=0.5*z*(1+erf(z/sqrt(2)))是exact GELU；tanh近似、bias按M广播、其他dtype或合同未知不得套用。",
+              "Bias GELU：初始构造可将每个元素的bias加法和exact GELU放入一次点处理；扁平索引j=offset%N读取bias[j]，x/out沿offset寻址，所有访问保留numel尾mask。输出另行分配、不改x/bias；已有等价融合kernel时拒绝重复首次融合。",
+              "Bias GELU：保留exact erf或经原门槛验证的数学等价erfc表达；官方GELU原文把none与tanh选项分开，不能因实现方便改用tanh、低精度或放宽容差。oracle可在float64计算z，不宣称它强制z处float32舍入；候选依原float32合同和固定误差门槛判定。",
+              "Bias GELU：预期源码消除PyTorch算子fallback与显式中间张量，但源码表达式数不证明实际kernel数或访存收益。任一原case/profile、bias广播、极值、尾部或exact精度失败即拒绝；完整算法构造不声称单因素性能归因。",
+              "Bias GELU：此条只支持初建且绑定seed；未测试的已融合候选也不重复投此构造。保留原独立oracle、全部固定矩阵、fresh输出与不缓存约束；执行需另行批准，本轮只有知识整理与召回验证。"
+            ],
+            "basis": [
+              0,
+              1,
+              2
+            ]
+          }
+        },
+        "procedure": {
+          "action": "仅在真实seed没有等价融合且合同允许初建时，按offset%N加载bias、保留尾mask和exact GELU，一次写fresh输出。",
+          "expectedObservation": "源码应具备正确逐元素广播与exact GELU路径；实际kernel数/编译/性能未知。",
+          "failureCondition": "已融合、tanh近似、错广播、降精度或任何原case/profile不通过即拒绝；不修改oracle或容差。",
+          "validationMethod": "沿原独立oracle、全部固定case/profile、原容差/稳定性/Gate和公共串行队列验证；本条仅为待检验建议，当前没有新增编译、Agent采用或性能证据，不以相对PyTorch提速作为知识收益。"
+        },
+        "relations": [],
+        "sourceEvidence": [
+          {
+            "sourceIndex": 0,
+            "locator": "python/tutorials/01-vector-add.py#L44-L54",
+            "text": "    block_start = pid * BLOCK_SIZE\n    offsets = block_start + tl.arange(0, BLOCK_SIZE)\n    # Create a mask to guard memory operations against out-of-bounds accesses.\n    mask = offsets < n_elements\n    # Load x and y from DRAM, masking out any extra elements in case the input is not a\n    # multiple of the block size.\n    x = tl.load(x_ptr + offsets, mask=mask)\n    y = tl.load(y_ptr + offsets, mask=mask)\n    output = x + y\n    # Write x + y back to DRAM.\n    tl.store(output_ptr + offsets, output, mask=mask)",
+            "hardwareIndependent": true
+          },
+          {
+            "sourceIndex": 0,
+            "locator": "python/tutorials/01-vector-add.py#L70-L75",
+            "text": "    grid = lambda meta: (triton.cdiv(n_elements, meta['BLOCK_SIZE']), )\n    # NOTE:\n    #  - Each torch.tensor object is implicitly converted into a pointer to its first element.\n    #  - `triton.jit`'ed functions can be indexed with a launch grid to obtain a callable GPU kernel.\n    #  - Don't forget to pass meta-parameters as keywords arguments.\n    add_kernel[grid](x, y, output, n_elements, BLOCK_SIZE=1024)",
+            "hardwareIndependent": true
+          },
+          {
+            "sourceIndex": 1,
+            "locator": "torch/nn/modules/activation.py#L703-L716",
+            "text": "    r\"\"\"Applies the Gaussian Error Linear Units function.\n\n    .. math:: \\text{GELU}(x) = x * \\Phi(x)\n\n    where :math:`\\Phi(x)` is the Cumulative Distribution Function for Gaussian Distribution.\n\n    When the approximate argument is 'tanh', Gelu is estimated with:\n\n    .. math:: \\text{GELU}(x) = 0.5 * x * (1 + \\text{Tanh}(\\sqrt{2 / \\pi} * (x + 0.044715 * x^3)))\n\n    Args:\n        approximate (str, optional): the gelu approximation algorithm to use:\n            ``'none'`` | ``'tanh'``. Default: ``'none'``\n",
+            "hardwareIndependent": true
+          },
+          {
+            "sourceIndex": 2,
+            "locator": "missions[id=MIS_MVOWC76W].semanticSnapshot.semanticContract.math.formula",
+            "text": "z=x+bias; out=0.5*z*(1+erf(z/sqrt(2))) (exact GELU)",
+            "hardwareIndependent": true
+          }
+        ]
+      },
+      "evidenceRefs": [
+        "https://github.com/triton-lang/triton/blob/c1641abbb17a80b8c9cad1fa05b4c70d6ac260ab/python/tutorials/01-vector-add.py",
+        "https://github.com/pytorch/pytorch/blob/v2.8.0/torch/nn/modules/activation.py",
+        "output/agent-capability-20261025/continuation-6/audit-readback/experiment/evidence/slot-02/data/mock-db.json"
+      ]
+    },
+    {
+      "key": "bias-gelu-column-tile-delta",
+      "title": "Bias GELU：已融合二维kernel的单列块试验",
+      "content": "Bias GELU：只适用于精确绑定的3507B二维已融合float32候选，前提为可信优化阶段且原合同允许tile变化；现有候选未有已提交实测事实时，此优化前提未知，不为召回造测量或重开Mission。已有exact融合不能再推荐首次融合。\nBias GELU：若未来前提满足，仅试一个列BLOCK_N候选，行映射、exact-erf、bias[N]、NUM_WARPS、输入/输出dtype固定为float32，其余算术固定。原run按block_n>=1024/256联动warps=4/2/1，必须先保持原warps或选择不跨阈值的合法候选；不能把tile+warps混改称单因素。\nBias GELU：grid和EVEN_N须随新BLOCK_N重新核算，N非整除时bias/x/out均保留列mask；不改bias广播轴，不迁入tanh近似。先核所有固定N与块覆盖，当前参数不是C500最佳值或资源瓶颈证据。\nBias GELU：期望只有列块划分发生可核差异；实际编译资源与可靠时间可更好、相同、更差或未知。跨warps阈值未固定、尾部/极值/exact精度或原任一case/profile失败即拒绝；无可信收益保留原候选，测量不稳不归因。\nBias GELU：保留oracle在double评估z的事实，不能改测试去适配候选。该条是条件化参数假设，尚未Agent采用或实测；本轮仅整理与召回，不启模型/GPU/端到端。\n沿原独立oracle、全部固定case/profile、原容差/稳定性/Gate和公共串行队列验证；本条仅为待检验建议，当前没有新增编译、Agent采用或性能证据，不以相对PyTorch提速作为知识收益。",
+      "scope": {
+        "operator": "bias_gelu",
+        "tags": [],
+        "hardware": [],
+        "dtype": [
+          "float32"
+        ],
+        "shape": {}
+      },
+      "knowledgeMetadata": {
+        "schemaVersion": "operator-studio.knowledge-metadata/v1",
+        "type": "method",
+        "provenance": {
+          "sourceType": "human-curation",
+          "sources": [
+            {
+              "reference": "https://github.com/triton-lang/triton/blob/c1641abbb17a80b8c9cad1fa05b4c70d6ac260ab/python/tutorials/01-vector-add.py",
+              "version": "git:c1641abbb17a80b8c9cad1fa05b4c70d6ac260ab",
+              "digest": "842430949e0ccde4fbce07606cce3ac4bac36bf21b2b12619a31b795ca4029b3"
+            },
+            {
+              "reference": "https://github.com/pytorch/pytorch/blob/v2.8.0/torch/nn/modules/activation.py",
+              "version": "tag:v2.8.0",
+              "digest": "79dfe46d31be2e8e8ce68908838f42eb83ecc2ffb364e065149d112c8afc8e02"
+            },
+            {
+              "reference": "output/agent-capability-20261025/continuation-6/audit-readback/experiment/evidence/slot-02/data/mock-db.json",
+              "version": "original-frozen-task",
+              "digest": "b60fd84978474e37b07a7f6ac5c423f895b65fc473495714a5a9ba2a267799ca"
+            }
+          ],
+          "processing": [
+            {
+              "method": "machine",
+              "actor": "Codex source-linked curation: official pointwise mapping and definition plus exact original task; no hardware or Agent execution"
+            },
+            {
+              "method": "machine",
+              "actor": "Codex explicit source/version applicability review; changes are curator hypotheses, not upstream C500 results"
+            }
+          ]
+        },
+        "review": {
+          "status": "reviewed",
+          "reviewer": "Codex fixed-source, formula, source-precondition review only; not device validation",
+          "reviewedAt": "2026-10-27T03:52:13.620Z"
+        },
+        "applicability": {
+          "structures": [],
+          "dtypes": [
+            "float32"
+          ],
+          "layouts": [],
+          "hardware": [],
+          "architectures": [],
+          "capabilities": [],
+          "software": [],
+          "shape": [],
+          "operators": [
+            "bias_gelu"
+          ],
+          "semanticContractDigests": [
+            "16c0a0c4a2cf9cfbb6d0074ce127c8ca8523fbe818745ec2cb0fb50d0c49078e"
+          ],
+          "testSpecDigests": [
+            "0b13851a90f642905a16ebf476bb25afceaf75cfc1843bccec84d8820bd5de10"
+          ],
+          "sourceDigests": [
+            "180a5d92eadea3f3c22fbffca306b26ea97b02041f6d305fae23953e1bf1ef28"
+          ],
+          "hardwareIndependent": {
+            "parts": [
+              "Bias GELU：只适用于精确绑定的3507B二维已融合float32候选，前提为可信优化阶段且原合同允许tile变化；现有候选未有已提交实测事实时，此优化前提未知，不为召回造测量或重开Mission。已有exact融合不能再推荐首次融合。",
+              "Bias GELU：若未来前提满足，仅试一个列BLOCK_N候选，行映射、exact-erf、bias[N]、NUM_WARPS、输入/输出dtype固定为float32，其余算术固定。原run按block_n>=1024/256联动warps=4/2/1，必须先保持原warps或选择不跨阈值的合法候选；不能把tile+warps混改称单因素。",
+              "Bias GELU：grid和EVEN_N须随新BLOCK_N重新核算，N非整除时bias/x/out均保留列mask；不改bias广播轴，不迁入tanh近似。先核所有固定N与块覆盖，当前参数不是C500最佳值或资源瓶颈证据。",
+              "Bias GELU：期望只有列块划分发生可核差异；实际编译资源与可靠时间可更好、相同、更差或未知。跨warps阈值未固定、尾部/极值/exact精度或原任一case/profile失败即拒绝；无可信收益保留原候选，测量不稳不归因。",
+              "Bias GELU：保留oracle在double评估z的事实，不能改测试去适配候选。该条是条件化参数假设，尚未Agent采用或实测；本轮仅整理与召回，不启模型/GPU/端到端。"
+            ],
+            "basis": [
+              0,
+              1,
+              2
+            ]
+          }
+        },
+        "procedure": {
+          "action": "可信优化阶段下对3507B父本只改变列块；固定或避免跨阈值联动warps，并保留所有EVEN_N/尾mask及exact-erf。",
+          "expectedObservation": "只出现列块参数与必要grid/EVEN派生差异，性能机制仍待验证。",
+          "failureCondition": "阶段不明、混改warps、错广播、精度/尾部或原case失败即拒绝。",
+          "validationMethod": "沿原独立oracle、全部固定case/profile、原容差/稳定性/Gate和公共串行队列验证；本条仅为待检验建议，当前没有新增编译、Agent采用或性能证据，不以相对PyTorch提速作为知识收益。"
+        },
+        "relations": [],
+        "taskApplicability": {
+          "method": "pointwise.resize-tile",
+          "requiredChanges": [
+            "tile-shape"
+          ]
+        },
+        "sourceEvidence": [
+          {
+            "sourceIndex": 0,
+            "locator": "python/tutorials/01-vector-add.py#L44-L54",
+            "text": "    block_start = pid * BLOCK_SIZE\n    offsets = block_start + tl.arange(0, BLOCK_SIZE)\n    # Create a mask to guard memory operations against out-of-bounds accesses.\n    mask = offsets < n_elements\n    # Load x and y from DRAM, masking out any extra elements in case the input is not a\n    # multiple of the block size.\n    x = tl.load(x_ptr + offsets, mask=mask)\n    y = tl.load(y_ptr + offsets, mask=mask)\n    output = x + y\n    # Write x + y back to DRAM.\n    tl.store(output_ptr + offsets, output, mask=mask)",
+            "hardwareIndependent": true
+          },
+          {
+            "sourceIndex": 0,
+            "locator": "python/tutorials/01-vector-add.py#L70-L75",
+            "text": "    grid = lambda meta: (triton.cdiv(n_elements, meta['BLOCK_SIZE']), )\n    # NOTE:\n    #  - Each torch.tensor object is implicitly converted into a pointer to its first element.\n    #  - `triton.jit`'ed functions can be indexed with a launch grid to obtain a callable GPU kernel.\n    #  - Don't forget to pass meta-parameters as keywords arguments.\n    add_kernel[grid](x, y, output, n_elements, BLOCK_SIZE=1024)",
+            "hardwareIndependent": true
+          },
+          {
+            "sourceIndex": 1,
+            "locator": "torch/nn/modules/activation.py#L703-L716",
+            "text": "    r\"\"\"Applies the Gaussian Error Linear Units function.\n\n    .. math:: \\text{GELU}(x) = x * \\Phi(x)\n\n    where :math:`\\Phi(x)` is the Cumulative Distribution Function for Gaussian Distribution.\n\n    When the approximate argument is 'tanh', Gelu is estimated with:\n\n    .. math:: \\text{GELU}(x) = 0.5 * x * (1 + \\text{Tanh}(\\sqrt{2 / \\pi} * (x + 0.044715 * x^3)))\n\n    Args:\n        approximate (str, optional): the gelu approximation algorithm to use:\n            ``'none'`` | ``'tanh'``. Default: ``'none'``\n",
+            "hardwareIndependent": true
+          },
+          {
+            "sourceIndex": 2,
+            "locator": "missions[id=MIS_MVOWC76W].semanticSnapshot.semanticContract.math.formula",
+            "text": "z=x+bias; out=0.5*z*(1+erf(z/sqrt(2))) (exact GELU)",
+            "hardwareIndependent": true
+          }
+        ]
+      },
+      "evidenceRefs": [
+        "https://github.com/triton-lang/triton/blob/c1641abbb17a80b8c9cad1fa05b4c70d6ac260ab/python/tutorials/01-vector-add.py",
+        "https://github.com/pytorch/pytorch/blob/v2.8.0/torch/nn/modules/activation.py",
+        "output/agent-capability-20261025/continuation-6/audit-readback/experiment/evidence/slot-02/data/mock-db.json"
+      ]
+    },
+    {
+      "key": "silu-gate-residual-rounded-initial",
+      "title": "门控残差：保留三次float32边界的初始点融合",
+      "content": "门控残差：仅适用于绑定的124B seed及同形float32连续x/gate/residual；冻结公式s=float32(x*sigmoid(x)); p=float32(s*gate); out=float32(p+residual)。这是普通逐元素gate，不是GLU分半，不含scale、FP8/INT8量化或残差原地写回。\n门控残差：初建可按同一offset加载三输入，在同一候选kernel计算s、p、out并只写fresh输出，所有输入与store保留尾mask；已有等价融合时拒绝重复首次融合。官方vector-add仅支持索引/mask构造，门控链及舍入要求来自当前冻结合同，不冒称上游实现了本算子。\n门控残差：s和p的float32舍入边界必须保留。不可将s*gate+residual代数重排或未经验证用FMA吞掉p舍入；显式cast本身也不证明编译器保留边界，须核实际版本/编译行为，不能迁用其他版本的fusion开关或默认值。\n门控残差：预期消除显式跨算子中间张量，减少实际流量与时延仍是待验证假设。gate广播、换乘加顺序、降精度、改输入、缓存结果、量化/scale约定或任一原case/profile失败即拒绝；只有源码差异不构成性能或正确性证据。\n门控残差：以原独立oracle中s/p的.float().double()边界和全部固定矩阵判定，不能以量化自洽或cosine替代；本轮只提供可拒用的构造指导，执行另行批准，无新增模型/GPU/端到端。\n沿原独立oracle、全部固定case/profile、原容差/稳定性/Gate和公共串行队列验证；本条仅为待检验建议，当前没有新增编译、Agent采用或性能证据，不以相对PyTorch提速作为知识收益。",
+      "scope": {
+        "operator": "silu_gate_residual",
+        "tags": [],
+        "hardware": [],
+        "dtype": [
+          "float32"
+        ],
+        "shape": {}
+      },
+      "knowledgeMetadata": {
+        "schemaVersion": "operator-studio.knowledge-metadata/v1",
+        "type": "method",
+        "provenance": {
+          "sourceType": "human-curation",
+          "sources": [
+            {
+              "reference": "https://github.com/triton-lang/triton/blob/c1641abbb17a80b8c9cad1fa05b4c70d6ac260ab/python/tutorials/01-vector-add.py",
+              "version": "git:c1641abbb17a80b8c9cad1fa05b4c70d6ac260ab",
+              "digest": "842430949e0ccde4fbce07606cce3ac4bac36bf21b2b12619a31b795ca4029b3"
+            },
+            {
+              "reference": "https://github.com/pytorch/pytorch/blob/v2.8.0/torch/nn/modules/activation.py",
+              "version": "tag:v2.8.0",
+              "digest": "79dfe46d31be2e8e8ce68908838f42eb83ecc2ffb364e065149d112c8afc8e02"
+            },
+            {
+              "reference": "output/agent-capability-20261025/continuation-7/audit-readback/experiment/evidence/slot-03/data/mock-db.json",
+              "version": "original-frozen-task",
+              "digest": "79156d5fe9e2c646ced46a420268b9fa4801ab240250a98f990594ce4d2b8be3"
+            }
+          ],
+          "processing": [
+            {
+              "method": "machine",
+              "actor": "Codex source-linked curation: official pointwise mapping and definition plus exact original task; no hardware or Agent execution"
+            },
+            {
+              "method": "machine",
+              "actor": "Codex explicit source/version applicability review; changes are curator hypotheses, not upstream C500 results"
+            }
+          ]
+        },
+        "review": {
+          "status": "reviewed",
+          "reviewer": "Codex fixed-source, formula, source-precondition review only; not device validation",
+          "reviewedAt": "2026-10-27T03:52:13.620Z"
+        },
+        "applicability": {
+          "structures": [],
+          "dtypes": [
+            "float32"
+          ],
+          "layouts": [],
+          "hardware": [],
+          "architectures": [],
+          "capabilities": [],
+          "software": [],
+          "shape": [],
+          "operators": [
+            "silu_gate_residual"
+          ],
+          "semanticContractDigests": [
+            "1202fdc13c0cca89df193b8545e40a2a478a244e6fdf2d079a8636b51313a4c3"
+          ],
+          "testSpecDigests": [
+            "113a1ab8d3955e81d457f99266a96e9f25124a1c65154d05991f3c9707399a5b"
+          ],
+          "sourceDigests": [
+            "465f7a74af276175f8eac24c539d6092495e29ca5594b235035e4fd72e886410"
+          ],
+          "hardwareIndependent": {
+            "parts": [
+              "门控残差：仅适用于绑定的124B seed及同形float32连续x/gate/residual；冻结公式s=float32(x*sigmoid(x)); p=float32(s*gate); out=float32(p+residual)。这是普通逐元素gate，不是GLU分半，不含scale、FP8/INT8量化或残差原地写回。",
+              "门控残差：初建可按同一offset加载三输入，在同一候选kernel计算s、p、out并只写fresh输出，所有输入与store保留尾mask；已有等价融合时拒绝重复首次融合。官方vector-add仅支持索引/mask构造，门控链及舍入要求来自当前冻结合同，不冒称上游实现了本算子。",
+              "门控残差：s和p的float32舍入边界必须保留。不可将s*gate+residual代数重排或未经验证用FMA吞掉p舍入；显式cast本身也不证明编译器保留边界，须核实际版本/编译行为，不能迁用其他版本的fusion开关或默认值。",
+              "门控残差：预期消除显式跨算子中间张量，减少实际流量与时延仍是待验证假设。gate广播、换乘加顺序、降精度、改输入、缓存结果、量化/scale约定或任一原case/profile失败即拒绝；只有源码差异不构成性能或正确性证据。",
+              "门控残差：以原独立oracle中s/p的.float().double()边界和全部固定矩阵判定，不能以量化自洽或cosine替代；本轮只提供可拒用的构造指导，执行另行批准，无新增模型/GPU/端到端。"
+            ],
+            "basis": [
+              0,
+              1,
+              2
+            ]
+          }
+        },
+        "procedure": {
+          "action": "仅seed未融合且允许初建时，三输入同offset加载，保留s/p/out float32边界及尾mask，fresh输出一次写回。",
+          "expectedObservation": "源码应保留原计算顺序与舍入边界；是否实际保留、编译和性能待独立证据。",
+          "failureCondition": "已有融合、FMA吞舍入、广播gate、量化、错dtype或原case/profile失败即拒绝；不宣称旧候选已违反容差。",
+          "validationMethod": "沿原独立oracle、全部固定case/profile、原容差/稳定性/Gate和公共串行队列验证；本条仅为待检验建议，当前没有新增编译、Agent采用或性能证据，不以相对PyTorch提速作为知识收益。"
+        },
+        "relations": [],
+        "sourceEvidence": [
+          {
+            "sourceIndex": 0,
+            "locator": "python/tutorials/01-vector-add.py#L44-L54",
+            "text": "    block_start = pid * BLOCK_SIZE\n    offsets = block_start + tl.arange(0, BLOCK_SIZE)\n    # Create a mask to guard memory operations against out-of-bounds accesses.\n    mask = offsets < n_elements\n    # Load x and y from DRAM, masking out any extra elements in case the input is not a\n    # multiple of the block size.\n    x = tl.load(x_ptr + offsets, mask=mask)\n    y = tl.load(y_ptr + offsets, mask=mask)\n    output = x + y\n    # Write x + y back to DRAM.\n    tl.store(output_ptr + offsets, output, mask=mask)",
+            "hardwareIndependent": true
+          },
+          {
+            "sourceIndex": 0,
+            "locator": "python/tutorials/01-vector-add.py#L70-L75",
+            "text": "    grid = lambda meta: (triton.cdiv(n_elements, meta['BLOCK_SIZE']), )\n    # NOTE:\n    #  - Each torch.tensor object is implicitly converted into a pointer to its first element.\n    #  - `triton.jit`'ed functions can be indexed with a launch grid to obtain a callable GPU kernel.\n    #  - Don't forget to pass meta-parameters as keywords arguments.\n    add_kernel[grid](x, y, output, n_elements, BLOCK_SIZE=1024)",
+            "hardwareIndependent": true
+          },
+          {
+            "sourceIndex": 1,
+            "locator": "torch/nn/modules/activation.py#L398-L416",
+            "text": "    r\"\"\"Applies the Sigmoid Linear Unit (SiLU) function, element-wise.\n\n    The SiLU function is also known as the swish function.\n\n    .. math::\n        \\text{silu}(x) = x * \\sigma(x), \\text{where } \\sigma(x) \\text{ is the logistic sigmoid.}\n\n    .. note::\n        See `Gaussian Error Linear Units (GELUs) <https://arxiv.org/abs/1606.08415>`_\n        where the SiLU (Sigmoid Linear Unit) was originally coined, and see\n        `Sigmoid-Weighted Linear Units for Neural Network Function Approximation\n        in Reinforcement Learning <https://arxiv.org/abs/1702.03118>`_ and `Swish:\n        a Self-Gated Activation Function <https://arxiv.org/abs/1710.05941v1>`_\n        where the SiLU was experimented with later.\n\n    Shape:\n        - Input: :math:`(*)`, where :math:`*` means any number of dimensions.\n        - Output: :math:`(*)`, same shape as the input.\n",
+            "hardwareIndependent": true
+          },
+          {
+            "sourceIndex": 2,
+            "locator": "missions[id=MIS_MVOZSINT].semanticSnapshot.semanticContract.math.formula",
+            "text": "s = float32(x*sigmoid(x)); p = float32(s*gate); out = float32(p+residual)",
+            "hardwareIndependent": true
+          }
+        ]
+      },
+      "evidenceRefs": [
+        "https://github.com/triton-lang/triton/blob/c1641abbb17a80b8c9cad1fa05b4c70d6ac260ab/python/tutorials/01-vector-add.py",
+        "https://github.com/pytorch/pytorch/blob/v2.8.0/torch/nn/modules/activation.py",
+        "output/agent-capability-20261025/continuation-7/audit-readback/experiment/evidence/slot-03/data/mock-db.json"
+      ]
+    },
+    {
+      "key": "silu-gate-residual-tile-delta",
+      "title": "门控残差：已融合候选的单元素块试验",
+      "content": "门控残差：仅针对绑定3598B已融合父本，且必须已有可信优化阶段；当前候选只有源码观察而无实测事实时不启此试验。三load一store、tl.sigmoid和BLOCK=1024/warps=4均为当前源码事实，不是新融合机会或最佳配置。\n门控残差：满足前提后只试一个BLOCK_SIZE变化，保持warps=4、sigmoid、算术顺序、s/p float32边界、输入dtype和输出分配不变；grid按新块向上取整，所有输入和输出尾mask重新核覆盖，不同时改exp、FMA或量化。\n门控残差：先枚举固定输入中offset覆盖，所有元素恰好访问一次，尾部不得越界；s/p显式cast不证明编译器没有乘加融合，原舍入链仍需编译与原oracle验收。不得复制NVIDIA块/warp常量，也不从块数断言设备占用率。\n门控残差：预期仅块划分有差异，可信时间可能改善、不变或退化；任何gate广播、算术重排、FMA消边界、原case/profile或安全尾部失败都拒绝。无收益保留原实现，计时不稳或机制证据不足保留未知。\n门控残差：此条不重推首次融合、不把引用当采用或把相对PyTorch提速当知识收益；保留原完整oracle/规格/容差/稳定性Gate。本轮只有知识和召回测试，未运行模型、GPU或端到端。\n沿原独立oracle、全部固定case/profile、原容差/稳定性/Gate和公共串行队列验证；本条仅为待检验建议，当前没有新增编译、Agent采用或性能证据，不以相对PyTorch提速作为知识收益。",
+      "scope": {
+        "operator": "silu_gate_residual",
+        "tags": [],
+        "hardware": [],
+        "dtype": [
+          "float32"
+        ],
+        "shape": {}
+      },
+      "knowledgeMetadata": {
+        "schemaVersion": "operator-studio.knowledge-metadata/v1",
+        "type": "method",
+        "provenance": {
+          "sourceType": "human-curation",
+          "sources": [
+            {
+              "reference": "https://github.com/triton-lang/triton/blob/c1641abbb17a80b8c9cad1fa05b4c70d6ac260ab/python/tutorials/01-vector-add.py",
+              "version": "git:c1641abbb17a80b8c9cad1fa05b4c70d6ac260ab",
+              "digest": "842430949e0ccde4fbce07606cce3ac4bac36bf21b2b12619a31b795ca4029b3"
+            },
+            {
+              "reference": "https://github.com/pytorch/pytorch/blob/v2.8.0/torch/nn/modules/activation.py",
+              "version": "tag:v2.8.0",
+              "digest": "79dfe46d31be2e8e8ce68908838f42eb83ecc2ffb364e065149d112c8afc8e02"
+            },
+            {
+              "reference": "output/agent-capability-20261025/continuation-7/audit-readback/experiment/evidence/slot-03/data/mock-db.json",
+              "version": "original-frozen-task",
+              "digest": "79156d5fe9e2c646ced46a420268b9fa4801ab240250a98f990594ce4d2b8be3"
+            }
+          ],
+          "processing": [
+            {
+              "method": "machine",
+              "actor": "Codex source-linked curation: official pointwise mapping and definition plus exact original task; no hardware or Agent execution"
+            },
+            {
+              "method": "machine",
+              "actor": "Codex explicit source/version applicability review; changes are curator hypotheses, not upstream C500 results"
+            }
+          ]
+        },
+        "review": {
+          "status": "reviewed",
+          "reviewer": "Codex fixed-source, formula, source-precondition review only; not device validation",
+          "reviewedAt": "2026-10-27T03:52:13.620Z"
+        },
+        "applicability": {
+          "structures": [],
+          "dtypes": [
+            "float32"
+          ],
+          "layouts": [],
+          "hardware": [],
+          "architectures": [],
+          "capabilities": [],
+          "software": [],
+          "shape": [],
+          "operators": [
+            "silu_gate_residual"
+          ],
+          "semanticContractDigests": [
+            "1202fdc13c0cca89df193b8545e40a2a478a244e6fdf2d079a8636b51313a4c3"
+          ],
+          "testSpecDigests": [
+            "113a1ab8d3955e81d457f99266a96e9f25124a1c65154d05991f3c9707399a5b"
+          ],
+          "sourceDigests": [
+            "1744cf27d0bbb4d2e335b7110faeb1662adc05a1ffbe8b48981bc01370fd0618"
+          ],
+          "hardwareIndependent": {
+            "parts": [
+              "门控残差：仅针对绑定3598B已融合父本，且必须已有可信优化阶段；当前候选只有源码观察而无实测事实时不启此试验。三load一store、tl.sigmoid和BLOCK=1024/warps=4均为当前源码事实，不是新融合机会或最佳配置。",
+              "门控残差：满足前提后只试一个BLOCK_SIZE变化，保持warps=4、sigmoid、算术顺序、s/p float32边界、输入dtype和输出分配不变；grid按新块向上取整，所有输入和输出尾mask重新核覆盖，不同时改exp、FMA或量化。",
+              "门控残差：先枚举固定输入中offset覆盖，所有元素恰好访问一次，尾部不得越界；s/p显式cast不证明编译器没有乘加融合，原舍入链仍需编译与原oracle验收。不得复制NVIDIA块/warp常量，也不从块数断言设备占用率。",
+              "门控残差：预期仅块划分有差异，可信时间可能改善、不变或退化；任何gate广播、算术重排、FMA消边界、原case/profile或安全尾部失败都拒绝。无收益保留原实现，计时不稳或机制证据不足保留未知。",
+              "门控残差：此条不重推首次融合、不把引用当采用或把相对PyTorch提速当知识收益；保留原完整oracle/规格/容差/稳定性Gate。本轮只有知识和召回测试，未运行模型、GPU或端到端。"
+            ],
+            "basis": [
+              0,
+              1,
+              2
+            ]
+          }
+        },
+        "procedure": {
+          "action": "可信优化阶段下只改变3598B父本BLOCK_SIZE，固定warps、sigmoid与舍入链，重核grid和尾mask。",
+          "expectedObservation": "仅块划分和必要派生grid改变，实际资源与收益未知。",
+          "failureCondition": "阶段不明、混改算术/FMA/warp、尾部或原case/profile失败即拒绝。",
+          "validationMethod": "沿原独立oracle、全部固定case/profile、原容差/稳定性/Gate和公共串行队列验证；本条仅为待检验建议，当前没有新增编译、Agent采用或性能证据，不以相对PyTorch提速作为知识收益。"
+        },
+        "relations": [],
+        "taskApplicability": {
+          "method": "pointwise.resize-tile",
+          "requiredChanges": [
+            "tile-shape"
+          ]
+        },
+        "sourceEvidence": [
+          {
+            "sourceIndex": 0,
+            "locator": "python/tutorials/01-vector-add.py#L44-L54",
+            "text": "    block_start = pid * BLOCK_SIZE\n    offsets = block_start + tl.arange(0, BLOCK_SIZE)\n    # Create a mask to guard memory operations against out-of-bounds accesses.\n    mask = offsets < n_elements\n    # Load x and y from DRAM, masking out any extra elements in case the input is not a\n    # multiple of the block size.\n    x = tl.load(x_ptr + offsets, mask=mask)\n    y = tl.load(y_ptr + offsets, mask=mask)\n    output = x + y\n    # Write x + y back to DRAM.\n    tl.store(output_ptr + offsets, output, mask=mask)",
+            "hardwareIndependent": true
+          },
+          {
+            "sourceIndex": 0,
+            "locator": "python/tutorials/01-vector-add.py#L70-L75",
+            "text": "    grid = lambda meta: (triton.cdiv(n_elements, meta['BLOCK_SIZE']), )\n    # NOTE:\n    #  - Each torch.tensor object is implicitly converted into a pointer to its first element.\n    #  - `triton.jit`'ed functions can be indexed with a launch grid to obtain a callable GPU kernel.\n    #  - Don't forget to pass meta-parameters as keywords arguments.\n    add_kernel[grid](x, y, output, n_elements, BLOCK_SIZE=1024)",
+            "hardwareIndependent": true
+          },
+          {
+            "sourceIndex": 1,
+            "locator": "torch/nn/modules/activation.py#L398-L416",
+            "text": "    r\"\"\"Applies the Sigmoid Linear Unit (SiLU) function, element-wise.\n\n    The SiLU function is also known as the swish function.\n\n    .. math::\n        \\text{silu}(x) = x * \\sigma(x), \\text{where } \\sigma(x) \\text{ is the logistic sigmoid.}\n\n    .. note::\n        See `Gaussian Error Linear Units (GELUs) <https://arxiv.org/abs/1606.08415>`_\n        where the SiLU (Sigmoid Linear Unit) was originally coined, and see\n        `Sigmoid-Weighted Linear Units for Neural Network Function Approximation\n        in Reinforcement Learning <https://arxiv.org/abs/1702.03118>`_ and `Swish:\n        a Self-Gated Activation Function <https://arxiv.org/abs/1710.05941v1>`_\n        where the SiLU was experimented with later.\n\n    Shape:\n        - Input: :math:`(*)`, where :math:`*` means any number of dimensions.\n        - Output: :math:`(*)`, same shape as the input.\n",
+            "hardwareIndependent": true
+          },
+          {
+            "sourceIndex": 2,
+            "locator": "missions[id=MIS_MVOZSINT].semanticSnapshot.semanticContract.math.formula",
+            "text": "s = float32(x*sigmoid(x)); p = float32(s*gate); out = float32(p+residual)",
+            "hardwareIndependent": true
+          }
+        ]
+      },
+      "evidenceRefs": [
+        "https://github.com/triton-lang/triton/blob/c1641abbb17a80b8c9cad1fa05b4c70d6ac260ab/python/tutorials/01-vector-add.py",
+        "https://github.com/pytorch/pytorch/blob/v2.8.0/torch/nn/modules/activation.py",
+        "output/agent-capability-20261025/continuation-7/audit-readback/experiment/evidence/slot-03/data/mock-db.json"
+      ]
+    }
+  ]
+}

@@ -5,4 +5,6 @@ const service = createAutopilotValidationService({ inferMissionMatrix: () => ({ 
 const state = { appliedCandidateId: 'c', stateVersion: 3, testMatrix: {} };
 assert.equal((await service.startCandidateTest({ state, mission: {} })).tested, true);
 assert.equal(calls[0].body.candidate, 'c');
+assert.deepEqual(calls[0].deps, { automaticIteration: true });
+assert.equal(Object.hasOwn(calls[0].body, 'automaticIteration'), false);
 console.log('[autopilot-validation-service] candidate benchmark contract passed');

@@ -113,6 +113,14 @@ try {
   await initializer.ensureStorage();
   assert.deepEqual(bootstrapCalls, ['product', 'save', ['workspace', missionId, repository]]);
   assert.deepEqual(await storage.readStateSnapshot(), seed);
+  const assignedCalls = structuredClone(bootstrapCalls);
+  await storage.writeStateSnapshot({ activeMissionId: null, missions: [] });
+  await initializer.ensureStorage();
+  assert.deepEqual(bootstrapCalls, assignedCalls, 'empty product must not provision an implicit workspace');
+  await storage.writeStateSnapshot({ activeMissionId: 'MIS_MISSING', missions: [] });
+  await initializer.ensureStorage();
+  assert.deepEqual(bootstrapCalls, assignedCalls, 'a stale active ID is not an assigned Mission');
+  await storage.writeStateSnapshot(seed);
 
   // Required initialization must complete before fixture/checkpoint effects.
   assert.throws(() => workspace.createStateWorkspace(), /initializeStorage port/);

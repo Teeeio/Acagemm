@@ -1,0 +1,255 @@
+{
+  "schema": "operator-studio.ascend-fixed-baseline-sources/v1",
+  "files": [
+    {
+      "path": "client-runtime/accelerator-backends.mjs",
+      "digest": "sha256:3501416e712a4ecf50bb3e2190a393257b7981d6ed0ca75976e2859a486ef6da",
+      "bytes": 1312
+    },
+    {
+      "path": "client-runtime/accelerator-package-adapter.mjs",
+      "digest": "sha256:a94de4f9d67bb43a692ff7b425bb82d4a612c67fce2a466bb80a185399356968",
+      "bytes": 11209
+    },
+    {
+      "path": "client-runtime/application/reviewed-candidate-command.mjs",
+      "digest": "sha256:8010805c1a6c5bc92f8398d3ed4b12caacbd97f7f38f9ea2aa192367d313eb2c",
+      "bytes": 2908
+    },
+    {
+      "path": "client-runtime/ascend910b-remote/approved-instance.mjs",
+      "digest": "sha256:ab7224286c643e437299e5953668bb5b129e491c2b3fdac27a48bbc54b147fd5",
+      "bytes": 7138
+    },
+    {
+      "path": "client-runtime/ascend910b-remote/composition.mjs",
+      "digest": "sha256:9a486ce4b9854f609ea74b2df82257d57042417dad0e832ea4a368b520aa55de",
+      "bytes": 5037
+    },
+    {
+      "path": "client-runtime/ascend910b-remote/deployment-boundary.mjs",
+      "digest": "sha256:6d4110f3b744533f5de2ad1997d32a3be07b25fff79c8501d62473cbd6060720",
+      "bytes": 25249
+    },
+    {
+      "path": "client-runtime/ascend910b-remote/fixed-baseline-boundary.mjs",
+      "digest": "sha256:419532b7e2282dac25d9783496d68fd7050981b705f63654c59acebd65432416",
+      "bytes": 9929
+    },
+    {
+      "path": "client-runtime/ascend910b-remote/framing.mjs",
+      "digest": "sha256:fd208f62bc7d957c508730e324c90f814bd20236d3383a45220a7245e067cc4a",
+      "bytes": 2579
+    },
+    {
+      "path": "client-runtime/ascend910b-remote/in-container-runtime.mjs",
+      "digest": "sha256:cb027386d52c6e90bf31ac9acece5441e086ade32e0072ee8fc21ce689c11793",
+      "bytes": 10639
+    },
+    {
+      "path": "client-runtime/ascend910b-remote/owner-state.mjs",
+      "digest": "sha256:c1ea2a2d74c130f16832875285707e714cfcb6807125b7f3385ae422787612bd",
+      "bytes": 3586
+    },
+    {
+      "path": "client-runtime/ascend910b-remote/ports.mjs",
+      "digest": "sha256:50206e9c1ede564ff41038a4401c644973ae37ec8543271e66909ef9023b42a4",
+      "bytes": 2335
+    },
+    {
+      "path": "client-runtime/ascend910b-remote/production-runtime.mjs",
+      "digest": "sha256:7f2eb4d0ccd2f2f7780291442e8065ab3e5f4f821c770bc28c3a91a689b9d25f",
+      "bytes": 9997
+    },
+    {
+      "path": "client-runtime/ascend910b-remote/protocol.mjs",
+      "digest": "sha256:19ec2f734a21b4e6baa0926c5f19cd65ed26868c6d73823aff6b0660bbd999a9",
+      "bytes": 1750
+    },
+    {
+      "path": "client-runtime/ascend910b-remote/putty-stdio.mjs",
+      "digest": "sha256:c41085d7bf535ce5ebc66b7c074d669687de10b5554e78b26a04818735e17971",
+      "bytes": 8461
+    },
+    {
+      "path": "client-runtime/ascend910b-remote/reviewed-candidate-intake.mjs",
+      "digest": "sha256:a5067021148a6c43ba4151e3808a161e59105e0202f4e855ee3623a370ed9599",
+      "bytes": 4938
+    },
+    {
+      "path": "client-runtime/ascend910b-remote/rpc-journal.mjs",
+      "digest": "sha256:c0c3caa4552b4025341bc6fd6a54e8bbb10383dff3bd4610ad096f8c2b3f08e1",
+      "bytes": 4691
+    },
+    {
+      "path": "client-runtime/ascend910b-remote/serve.mjs",
+      "digest": "sha256:71e1206d974a97550df5f7b5984b5c801be7ea088d99a4cbe7a58f11352b820f",
+      "bytes": 7758
+    },
+    {
+      "path": "client-runtime/ascend910b-remote/stdio-lock.py",
+      "digest": "sha256:0a4f9c7c03dc8380dcca0ce2711d6ff3b5d036b3107af2ba69761381a434aa72",
+      "bytes": 1744
+    },
+    {
+      "path": "client-runtime/ascend910b-remote/stdio.mjs",
+      "digest": "sha256:8909219d11f10a3d7c764b75e9c066ce7b56910a9f4597b42965efeed0defc49",
+      "bytes": 8195
+    },
+    {
+      "path": "client-runtime/ascend910b-remote/worker.mjs",
+      "digest": "sha256:38ab62d483aa69ba926f6b7144c4bf32a24e3ef972c7d40e99644e620d9b1ba3",
+      "bytes": 7332
+    },
+    {
+      "path": "client-runtime/business-acceptance.mjs",
+      "digest": "sha256:f3fd5f6cbb67330165a50f2ee4ecdc3ccca7baded8ed3082e54c8a4d11721145",
+      "bytes": 7020
+    },
+    {
+      "path": "client-runtime/correctness-coverage.mjs",
+      "digest": "sha256:7a008d88311778e1c833f913e38f906bf8bce1dce52c2cf5d835d527af11028f",
+      "bytes": 4771
+    },
+    {
+      "path": "client-runtime/execution-package-contract.mjs",
+      "digest": "sha256:078d8aef56d3bb7de3e56b0767b7446030b9a017dc6e1e47f61bc19f50dd2145",
+      "bytes": 9344
+    },
+    {
+      "path": "client-runtime/execution-package-store.mjs",
+      "digest": "sha256:6a3bb2b7788839fd7b4763aeaee1bbffa5e63040157827c6970d588e8b3d42a9",
+      "bytes": 23242
+    },
+    {
+      "path": "client-runtime/local-c500-service-client.mjs",
+      "digest": "sha256:7a64eec633ec515938c49eb5771be5d773cc508a51b62f5c2da2f41004775f29",
+      "bytes": 69784
+    },
+    {
+      "path": "client-runtime/local-server.mjs",
+      "digest": "sha256:3c07704742a770c59e0dd1bda004fae52038855803e444b9b29a8268e31dba0a",
+      "bytes": 60600
+    },
+    {
+      "path": "client-runtime/local-shared-gpu-package-adapter.mjs",
+      "digest": "sha256:d9133d6afbb5877ca177670e08c84accc3846b6f16dace34fe65970f3d9ef223",
+      "bytes": 19005
+    },
+    {
+      "path": "client-runtime/metax-c500/index.mjs",
+      "digest": "sha256:31324b864c78f480309314301bd45bb7477f9e28b24fd020db106028109c9d26",
+      "bytes": 70
+    },
+    {
+      "path": "client-runtime/metax-c500/package-adapter.mjs",
+      "digest": "sha256:96729931a72d0ab7eb88b4c4d7ce779d526aa34bd0397c3f6b60f93b30b2dd5e",
+      "bytes": 13757
+    },
+    {
+      "path": "client-runtime/metax-c500/runtime.mjs",
+      "digest": "sha256:267187548c5a1e8dca5bb60678d2051cfbbffeea0eba923e5d8ca82c29cf392d",
+      "bytes": 6406
+    },
+    {
+      "path": "client-runtime/operator-test-tool.mjs",
+      "digest": "sha256:f90cd8ffa2d068b8a410f5339b9b369ad7259a3d2a9954c018e0d6ea88bfcc1c",
+      "bytes": 3659
+    },
+    {
+      "path": "client-runtime/platform-runtime.mjs",
+      "digest": "sha256:9e3806ae91056114031b138b368a0eeed10e9b9eb2e9d1b9727451c17e609071",
+      "bytes": 4465
+    },
+    {
+      "path": "client-runtime/reviewed-candidate-contract.mjs",
+      "digest": "sha256:807ac4f1732fc148ce2fb4b7e47c938b09878043df16950d6a40064fe94f279e",
+      "bytes": 6874
+    },
+    {
+      "path": "client-runtime/shared-gpu-runtime.mjs",
+      "digest": "sha256:0b30e56bacf105c85304de006dd00428ca182fb6753d36d3ee4248f80035d85a",
+      "bytes": 5298
+    },
+    {
+      "path": "client-runtime/target-capability-registry.mjs",
+      "digest": "sha256:8fd554c5ed34f22393b8a4a77d826a5b5a708b72bf09867f4079fffef68b4910",
+      "bytes": 10740
+    },
+    {
+      "path": "client-runtime/test-spec.mjs",
+      "digest": "sha256:e670a6f61425f29e7af2c545ca87f333aa70cd3c569d76a7ab588b4dbd21edf6",
+      "bytes": 10222
+    },
+    {
+      "path": "manual-examples/softmax-ascend910b/oracle.py",
+      "digest": "sha256:4c0409bb20d3f066c056920ee9d3bbaf73f2ba99fb9b3b43413932030c44c74f",
+      "bytes": 4782
+    },
+    {
+      "path": "manual-examples/softmax-ascend910b/run.py",
+      "digest": "sha256:8bf4096ef96a62536fdc378244334cdc7a72da13d51bed7fa334d022110bd881",
+      "bytes": 177
+    },
+    {
+      "path": "manual-examples/softmax-ascend910b/test-spec.json",
+      "digest": "sha256:3381e7c6c85f6b9e610371cee503f854119b1e8a90c5b06bf58835e15d0dcfb1",
+      "bytes": 2073
+    },
+    {
+      "path": "tools/ascend910b/file-boundary-resources.json",
+      "digest": "sha256:dec81d15788111e1de9348c3d0752297933a09f41909df661a911282d8ed5257",
+      "bytes": 14523
+    },
+    {
+      "path": "tools/ascend910b/file_boundary_launcher.py",
+      "digest": "sha256:8eba192445800818ec76993d844b647986c514c68661486d765c67b2bd04800f",
+      "bytes": 15980
+    },
+    {
+      "path": "tools/ascend910b/file_boundary_support.py",
+      "digest": "sha256:8caabf1d93ecd5edbbcf9b1db3b7844fea283785a72e5a6243038fee650a9353",
+      "bytes": 14540
+    },
+    {
+      "path": "tools/ascend910b/file_policy.py",
+      "digest": "sha256:476228296c3f3f8595cab078412d74f570fd97377a906979848b74f678409416",
+      "bytes": 8434
+    },
+    {
+      "path": "tools/ascend910b/in-container-baseline.mjs",
+      "digest": "sha256:57a5591e134b5876c93fee841a89493d824f30759c6fd051840cdec4477f72c2",
+      "bytes": 9497
+    },
+    {
+      "path": "tools/ascend910b/in-container-mission.json",
+      "digest": "sha256:7b1932701e2c5e9ae05a58ab38f875a99de830053ce8e82e42bca3c85da7f60f",
+      "bytes": 4922
+    },
+    {
+      "path": "tools/ascend910b/in-container-sources.json",
+      "digest": "sha256:593fa95905d347f45730f7956d8da3fc51b9e12a7ed13c74151463677c19ce39",
+      "bytes": 47597
+    },
+    {
+      "path": "tools/ascend910b/in-container-start.mjs",
+      "digest": "sha256:1ce76908c62b2f2dd0aa6ee2a3f7ca03afc1eeddb57b1201b561acc2344c25f3",
+      "bytes": 5440
+    },
+    {
+      "path": "tools/ascend910b/in_container_preflight.py",
+      "digest": "sha256:361590a1a16e724dff89fe5a1f6a96dc0d2a8f5976ead299f5b5d365542b897c",
+      "bytes": 3851
+    },
+    {
+      "path": "tools/ascend910b/runner.py",
+      "digest": "sha256:1610fc0ac9f56bd24c5c7b6129c61399b597da3c128a8c1f597bb5dfdf19f191",
+      "bytes": 32654
+    },
+    {
+      "path": "tools/local-c500-runner.py",
+      "digest": "sha256:5c3653e6caa227c8cd00d19359530ecbc9b2ebb18bf92a453bd9648c580f8fb3",
+      "bytes": 74397
+    }
+  ]
+}

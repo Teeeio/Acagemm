@@ -6,7 +6,11 @@ export const createRepositoryAdoptionService = ({ isManagedWorkspaceRuntimeMode,
     const eligible = isManagedWorkspaceRuntimeMode(state.agent?.runtimeKind) && mission?.projectRoot && state.stage === 'evidence' && state.benchmark?.status === 'complete' && state.decisionReview?.status === 'auto_ready' && state.decisionReview?.gate?.passed === true && candidate?.artifacts?.patch && !state.workflowRecovery?.repositoryAdoption?.commit;
     if (!eligible) return { changed: false, state };
     try {
-      const adoption = await adoptPatch({ repository: mission.repository, patchPath: candidate.artifacts.patch, candidateId });
+      if (candidate.adoptionBase?.missionId !== mission.id || candidate.adoptionBase?.sourceRunId !== candidate.sourceRunId) {
+        throw Object.assign(new Error('Candidate has no Mission/run-bound repository adoption base; regenerate explicitly.'), { code: 'ITERATION_REPOSITORY_BASE_REQUIRED', status: 409 });
+      }
+      const adoption = await adoptPatch({ repository: mission.repository, patchPath: candidate.artifacts.patch, candidateId,
+        adoptionBase: candidate.adoptionBase, expectedPatchDigest: candidate.patchDigest });
       state.workflowRecovery = { ...(state.workflowRecovery || {}), repositoryAdoption: { status: 'completed', ...adoption } };
       runAutomaticAdoption(state, `Accept Gate 已通过，${candidateId} 已提交到 Iteration Repository。`);
       runKnowledgeMaintenance(state);

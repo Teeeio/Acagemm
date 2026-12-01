@@ -1,0 +1,97 @@
+{
+  "schema": "acagemm.ascend910b-remote.boundary-verification/v1",
+  "recordedAt": "2026-10-11T09:31:46.248389+00:00",
+  "scope": [
+    "client-runtime/ascend910b-remote/",
+    "tests/ascend910b-remote/"
+  ],
+  "environment": {
+    "platform": "Windows",
+    "node": "v22.23.2"
+  },
+  "verification": {
+    "command": [
+      "node",
+      "--test",
+      "tests/ascend910b-remote/deployment-boundary-test.mjs",
+      "tests/ascend910b-remote/remote-worker-test.mjs"
+    ],
+    "exitCode": 0,
+    "tests": 59,
+    "passed": 59,
+    "failed": 0,
+    "cancelled": 0,
+    "skipped": 0,
+    "durationMs": 1373.2837,
+    "tapPath": "tests/ascend910b-remote/.cache/deployment-boundary-final.tap",
+    "tapSha256": "sha256:7758130e5278591e2538f41d3f6371f0c8feb563d6572d9b474627d1dfa0806c",
+    "observation": "CPU injected Linux/container/mount evidence and in-memory HTTP. Real durable backend only for pre-start submission/read/reconcile/cancel; no execution claim."
+  },
+  "syntax": {
+    "commandTemplate": [
+      "node",
+      "--check",
+      "<file>"
+    ],
+    "exitCode": 0,
+    "files": [
+      "client-runtime/ascend910b-remote/client.mjs",
+      "client-runtime/ascend910b-remote/composition.mjs",
+      "client-runtime/ascend910b-remote/deployment-boundary.mjs",
+      "client-runtime/ascend910b-remote/protocol.mjs",
+      "client-runtime/ascend910b-remote/serve.mjs",
+      "client-runtime/ascend910b-remote/worker.mjs",
+      "tests/ascend910b-remote/deployment-boundary-test.mjs",
+      "tests/ascend910b-remote/deployment-fixture.mjs",
+      "tests/ascend910b-remote/remote-worker-test.mjs"
+    ]
+  },
+  "claims": {
+    "cpuContractsPassed": true,
+    "nativeLinuxBoundaryValidated": false,
+    "containerInspectCollected": false,
+    "sshTransportValidated": false,
+    "stdioTransportImplemented": false,
+    "workerLaunched": false,
+    "deviceProbed": false,
+    "liveHardware": false,
+    "publishable": false,
+    "fullReleaseVerified": false
+  },
+  "preservedContracts": [
+    "original requestId and payload reconciliation",
+    "original queue serialization",
+    "supervisor-only resource release and cancel quarantine",
+    "fixed profiles and full correctness/benchmark matrices",
+    "no transport retries or TCP fallback",
+    "no deletion/reset of existing state"
+  ],
+  "remaining": [
+    "Independent trusted bastion SSH hostkey and ordinary user login",
+    "Installed Koko direct-asset stream/exit/sharing probes",
+    "Actual exact-container inspect and physical mount boundary",
+    "Implement approved stdio transport after route verification, or separately prove an implemented private socket route",
+    "Native owner lifecycle/restart recovery",
+    "Observed Node/Python/torch_npu/CANN/toolchain versions and real NPU qualification",
+    "Real compile/load/oracle/NPU timing/cancel-release and original Mission/Gate integration"
+  ],
+  "sourceFiles": {
+    "client-runtime/ascend910b-remote/client.mjs": "sha256:6c6a2ef8afce940c374b73b7d599edca3b0d80e040981347041cf0f1d3a4ac04",
+    "client-runtime/ascend910b-remote/composition.mjs": "sha256:ac60d45a265463fd1b4c9f4111b3a8373c3a0e3c8594617ce111793b313da7c1",
+    "client-runtime/ascend910b-remote/CONNECTION.md": "sha256:c54f839d4656b75bd5871f4a66c6dde6656a1362c3e71a4ec1cf39fe06e1dd61",
+    "client-runtime/ascend910b-remote/deployment-boundary.mjs": "sha256:51e5b10042e2d2eebed56e8e3790b28affe5e329797816019ed5701529ed5cc6",
+    "client-runtime/ascend910b-remote/deployment.example.json": "sha256:f29aa5f7a4580e5b0d9ab120f121fbc86ddfbc351bb1bddccba2f325cac5c213",
+    "client-runtime/ascend910b-remote/DEPLOYMENT.md": "sha256:d18e7314960c3e225c30fdd38ad790a67cf6d53faae4febae590f26ca158a750",
+    "client-runtime/ascend910b-remote/protocol.mjs": "sha256:19ec2f734a21b4e6baa0926c5f19cd65ed26868c6d73823aff6b0660bbd999a9",
+    "client-runtime/ascend910b-remote/README.md": "sha256:809084f6683608a029a7cf21d8da29ac41d9e36ce53dfc7b01456fbb2feefbca",
+    "client-runtime/ascend910b-remote/serve.mjs": "sha256:7f42d6402814f223dd2f605cde98b062434ff69ddd182d77d913bffa9e5a46eb",
+    "client-runtime/ascend910b-remote/worker.mjs": "sha256:d331b9849f5134249b8cae10ac292722260cda737f44aad945788cd4af226d11",
+    "tests/ascend910b-remote/.gitignore": "sha256:e98b489fc82363b3989c677a3dffa5bf13a21edfbb20581af7f1a32377273272",
+    "tests/ascend910b-remote/deployment-boundary-test.mjs": "sha256:19491aa69bca75154bd82d0d97574f945bc0250938a04a7bcfda7e82f995fb49",
+    "tests/ascend910b-remote/deployment-fixture.mjs": "sha256:d250410e30e7bb46d457539e5bd65dde73b5f6faa716655434e2311e80d0c3bb",
+    "tests/ascend910b-remote/README.md": "sha256:c605fcd76ae743fe5b14f5650a48066b35629f91bc8a66c7550cfb9eaa66dbbb",
+    "tests/ascend910b-remote/remote-worker-test.mjs": "sha256:a7e68b55075a437f2899de7049622701d8ed1dcf9f519862c9d6abeed0a7167e"
+  },
+  "historicalEvidence": "VERIFICATION.json is the earlier 13-case port/package/queue/runner result, retained unchanged.",
+  "phaseEffects": "Only scoped workspace code/docs/CPU fixture writes. No SSH/PuTTY login, target command, container/OS/network/security configuration, model/NPU/GPU execution, commit or push in this phase."
+}

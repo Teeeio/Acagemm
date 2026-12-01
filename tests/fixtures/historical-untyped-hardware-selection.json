@@ -1,0 +1,142 @@
+{
+  "schema": "operator-studio.historical-experience-context-fixture/v1",
+  "source": [
+    {
+      "path": "output/knowledge-quality-20261019-release-1/context-eligibility-dev-evaluation-2/k12-control/frozen-source/client-runtime/experience-contract.mjs",
+      "bytes": 53006,
+      "sha256": "28dfb2b8cc476d998f69f0e112ea69403648c36adaf13e5c54ad0957055dab40"
+    },
+    {
+      "path": "output/knowledge-quality-20261019-release-1/context-eligibility-dev-evaluation-2/k12-control/frozen-source/client-runtime/experience-selection.mjs",
+      "bytes": 20964,
+      "sha256": "165038ac2bf1fb80749ebeb0011e64fd435119ea9ff81a06c3e7aebfd3dfd131"
+    }
+  ],
+  "kind": "static synthetic CPU contract data, not real GPU evidence",
+  "context": {
+    "schemaVersion": 1,
+    "contextId": "EXPCTX_b6eefb0aebdf3b596b44d18977cd8f978742b8bafa02d2bc9a9a28fb368e59c3",
+    "projectId": "project-a",
+    "missionId": "mission-a",
+    "roundId": "mission-a:round:1",
+    "asOf": "2026-09-07T12:00:00.000Z",
+    "repositoryRevision": 1,
+    "scope": {
+      "tags": [],
+      "hardware": [
+        "nvidia-gpu"
+      ],
+      "dtype": [
+        "float32"
+      ],
+      "shape": {
+        "N": 32
+      },
+      "architecture": [
+        "sm86"
+      ],
+      "operator": "reduce_sum"
+    },
+    "scopeDigest": "sha256:9377a9fd649e445e82895805bf31beef377af902c599dc54497b8a820d5c6ccf",
+    "allowedProjectIds": [],
+    "versions": {
+      "historical-untyped-hardware": 1
+    },
+    "items": [
+      {
+        "id": "historical-untyped-hardware",
+        "version": 1,
+        "source": "execution",
+        "kind": "observation",
+        "projectId": "project-a",
+        "visibility": "project",
+        "title": "Historical untyped hardware observation",
+        "content": "Synthetic historical contract fixture; not a real GPU result or current performance claim.",
+        "scope": {
+          "tags": [],
+          "hardware": [
+            "nvidia-gpu"
+          ],
+          "dtype": [],
+          "shape": {},
+          "architecture": [
+            "sm86"
+          ]
+        },
+        "author": "fixture",
+        "confidence": "low",
+        "status": "active",
+        "verification": {
+          "status": "observed",
+          "evidenceClass": "hardware-observation",
+          "publishable": false
+        },
+        "evidence": {
+          "missionId": "mission-a",
+          "candidateId": "historical-candidate",
+          "runId": "historical-run",
+          "patchDigest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "packageDigest": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "environmentDigest": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+          "acceptanceDigest": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+          "hardware": "nvidia-gpu",
+          "architecture": "sm86",
+          "executionMode": "gpu",
+          "outcome": "passed",
+          "operation": "correctness",
+          "liveHardware": true
+        },
+        "evidenceKey": "852cb26d08c245b124254ab20887780d3a83d0dee5a81733a15d38dc1a9a8326",
+        "evidenceRefs": [
+          "synthetic/result.json"
+        ],
+        "expiresAt": null,
+        "createdAt": "2026-09-07T12:00:00.000Z",
+        "updatedAt": "2026-09-07T12:00:00.000Z",
+        "useAs": "observation"
+      }
+    ]
+  },
+  "selection": {
+    "schemaVersion": "operator-studio.experience-selection/v1",
+    "policyVersion": "operator-studio.experience-selection/v1+scope-match+updatedAt-desc-id-asc",
+    "projectId": "project-a",
+    "missionId": "mission-a",
+    "roundId": "mission-a:round:1",
+    "repositoryRevision": 1,
+    "contextId": "EXPCTX_b6eefb0aebdf3b596b44d18977cd8f978742b8bafa02d2bc9a9a28fb368e59c3",
+    "scopeDigest": "sha256:9377a9fd649e445e82895805bf31beef377af902c599dc54497b8a820d5c6ccf",
+    "scope": {
+      "tags": [],
+      "hardware": [
+        "nvidia-gpu"
+      ],
+      "dtype": [
+        "float32"
+      ],
+      "shape": {
+        "N": 32
+      },
+      "architecture": [
+        "sm86"
+      ],
+      "operator": "reduce_sum"
+    },
+    "requestedLimit": 8,
+    "itemLimit": 20,
+    "byteLimit": 65536,
+    "contextBytes": 1880,
+    "selected": [
+      {
+        "id": "historical-untyped-hardware",
+        "version": 1,
+        "source": "execution",
+        "useAs": "observation",
+        "reason": "scope-match"
+      }
+    ],
+    "excluded": [],
+    "excludedUnauthorized": 0,
+    "excludedOmitted": 0
+  }
+}

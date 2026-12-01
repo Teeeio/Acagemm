@@ -53,4 +53,53 @@ state.knowledgeMaintenance.status = 'ready';
 result = service.advance({ state, runtimeMode: 'managed' });
 assert.equal(result.state.curated, true);
 assert.deepEqual(calls.splice(0), ['knowledge']);
+
+// Observation remains independent from policy adoption and preserves fixture/live identity.
+state = base();
+result = service.project({ state, runtimeMode: 'reference-fixture' });
+assert.equal(result.state.fixtureAdvanced, true);
+assert.equal(result.state.adopted, undefined);
+assert.deepEqual(calls.splice(0), ['fixture-agent'], 'a queue-owned Benchmark is never simulated by reference observation');
+
+state = base();
+state.stage = 'curation';
+state.knowledgeMaintenance.status = 'ready';
+state.benchmark = { status: 'idle' };
+result = service.project({ state, runtimeMode: 'reference-fixture' });
+assert.equal(result.state.curated, undefined);
+assert.deepEqual(calls.splice(0), ['fixture-benchmark', 'fixture-agent'], 'observation cannot run Knowledge policy');
+
+for (const [runtimeMode, runId] of [['managed', undefined], ['reference-fixture', 'cli_live']]) {
+  state = base();
+  state.agent.runId = runId;
+  result = service.project({ state, runtimeMode });
+  assert.equal(result.changed, false);
+  assert.deepEqual(calls.splice(0), [], 'reference observation cannot synthesize managed/live progress');
+}
+
+state = base();
+result = service.advance({ state, runtimeMode: 'reference-fixture', projected: true });
+assert.equal(result.state.adopted, true);
+assert.deepEqual(calls.splice(0), ['adopt'], 'an already observed turn retains policy work without duplicating fixture progression');
+
+
+for (const runtimeMode of ['reference-fixture', 'managed']) {
+  state = base();
+  state.benchmark.experienceCollectionPending = true;
+  result = service.advance({ state, runtimeMode, projected: true });
+  assert.equal(result.state.adopted, undefined, 'terminal observation must wait for guarded collection before policy adoption');
+  assert.deepEqual(calls.splice(0), []);
+  result.state.benchmark.experienceCollectionPending = false;
+  result = service.advance({ state: result.state, runtimeMode, projected: true });
+  assert.equal(result.state.adopted, true);
+  assert.deepEqual(calls.splice(0), ['adopt']);
+}
+state = base();
+state.stage = 'curation';
+state.knowledgeMaintenance.status = 'ready';
+state.benchmark.experienceCollectionPending = true;
+result = service.advance({ state, runtimeMode: 'managed', projected: true });
+assert.equal(result.state.curated, undefined, 'deferred collection cannot be bypassed by Knowledge maintenance');
+assert.deepEqual(calls.splice(0), []);
+
 console.log('[runtime-maintenance] extracted policy and fixture isolation passed');

@@ -1,0 +1,26 @@
+{
+    "Summary": [
+        {
+            "data": 2372.59,
+            "isError": false,
+            "message": "",
+            "name": "Total Cycles"
+        }
+    ],
+    "Occupancy": [
+        {
+            "data": 512.0,
+            "isError": false,
+            "message": "",
+            "name": "Achieved waves"
+        }
+    ],
+    "GPU Throughput Statistics": [
+        {
+            "data": 57.491564677023355,
+            "isError": false,
+            "message": "",
+            "name": "AP MMA Duty ratio"
+        }
+    ]
+}

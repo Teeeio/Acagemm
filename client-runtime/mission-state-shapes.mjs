@@ -47,13 +47,10 @@ export function appendResearchNote(state, note) {
   return note;
 }
 
-export const createIdleAgent = (missionId = 'MIS_01JH7R', goal = '优化 MLA Paged KV Cache 在 C550 上的 small batch 延迟') => ({
+export const createIdleAgent = (missionId = null, goal = '') => ({
   status: 'idle', phase: '待启动', progress: 0, missionId, runId: null, profileId: 'profile.operator-orchestrator', goal, startedAt: null, durationMs: 7200, currentAction: null, toolCalls: [],
-  messages: [{ id: `agent-ready-${missionId}`, phase: 'Mission', status: 'ready', title: 'Mission 已准备就绪', detail: '目标、仓库和验证边界已固定。', time: '刚刚' }],
-  artifacts: [
-    { id: 'artifact-context', kind: 'Context Snapshot', title: 'Mission context', status: 'ready', meta: 'repository · constraints · baseline' },
-    { id: 'artifact-knowledge', kind: 'Knowledge Pack', title: '3 条相关 Experience', status: 'ready', meta: 'C550 · paged_attention · validated' },
-  ],
+  messages: missionId ? [{ id: `agent-ready-${missionId}`, phase: 'Mission', status: 'ready', title: 'Mission 已保存', detail: '启动前将检查任务配置和执行条件。', time: '刚刚' }] : [],
+  artifacts: [],
 });
 
 export const createAwaitingAgent = (missionId, goal, candidateName, hardware = 'C550') => ({

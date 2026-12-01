@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { resolveBaselineRunPlan } from '../client-runtime/baseline-resolver.mjs';
 import { evaluateAcceptGate } from '../client-runtime/accept-gate.mjs';
+import { completeCorrectness } from '../client-runtime/correctness-coverage.mjs';
 
 const mission = {
   id: 'MIS_STRICT_ZERO',
@@ -73,7 +74,7 @@ state.baseline = {
 state.benchmark = { matrix, purpose: 'candidate' };
 
 const resultFor = (value) => ({
-  benchmark: [{ environment: 'C500', metric: 'latency p50', value, unit: 'us', correctness: { passed: true, total: 1 } }],
+  benchmark: [{ environment: 'C500', metric: 'latency p50', value, unit: 'us', correctness: completeCorrectness(1) }],
   tracer: { format: 'operator-trace/v1', status: 'completed', events: [], simulated: true },
   profiler: { format: 'operator-profile/v1', status: 'completed', metrics: {}, simulated: true },
   environment: { service: 'local-c500-adapter', source: 'simulation', liveHardware: false },

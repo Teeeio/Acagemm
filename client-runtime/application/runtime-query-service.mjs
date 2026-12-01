@@ -15,6 +15,7 @@ export const createRuntimeQueryService = ({
   isSimulationRuntime,
   presentWorkspacePath,
   workspaceFiles = [],
+  inspectTestBackend = null,
   now = () => new Date(),
 } = {}) => {
   const required = [loadState, ensureMissionWorkspace, inspectWorkspace, inspectSources, preflightAgent, inspectSourceContent, artifactDirForMission, isStrictZeroSourceMission, isSimulationRuntime, presentWorkspacePath];
@@ -22,7 +23,7 @@ export const createRuntimeQueryService = ({
     throw new TypeError('Runtime query service requires state, workspace, Agent, source, path, and clock dependencies.');
   }
 
-  const buildPreflight = async (mission) => {
+  const buildPreflight = async (mission, { candidateGenerationOnly = false } = {}) => {
     const workspace = await ensureMissionWorkspace(mission.id, mission.repository, {
       projectRoot: mission.projectRoot,
       sourceRoot: mission.sourceRoot,
@@ -44,8 +45,10 @@ export const createRuntimeQueryService = ({
         detail: 'Iteration Repository 基线为空，Mission 工作区没有可供 Agent 检查的源码或测试文件。请先把项目文件放入 repository，或重新选择包含代码的 Git 仓库。',
       };
     }
+    const testBackendCheck = inspectTestBackend && !candidateGenerationOnly && mission.executionMode !== 'generate-only' ? await inspectTestBackend() : null;
     return {
-      ready: workspaceCheck.ready && agentCheck.ready,
+      ready: workspaceCheck.ready && agentCheck.ready && (!testBackendCheck || testBackendCheck.ready === true),
+      ...(testBackendCheck ? { testBackendCheck } : {}),
       missionId: mission.id,
       workspace,
       layers: {

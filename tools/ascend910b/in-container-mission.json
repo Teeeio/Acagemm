@@ -1,0 +1,199 @@
+{
+  "schemaVersion": "operator-studio.generic-mission/v1",
+  "title": "Ascend910B NPU3 row_softmax — frozen baseline acceptance",
+  "goal": "Validate the independent Softmax reference and native NPU3 torch.softmax baseline with the complete frozen matrix before any model-generated optimization.",
+  "repository": "F:\\设计\\快速项目\\acagemm原型\\manual-examples\\softmax-ascend910b",
+  "projectRoot": "F:\\设计\\快速项目\\acagemm原型\\manual-examples\\softmax-ascend910b",
+  "hardware": [
+    "Ascend910B"
+  ],
+  "metric": "latency p50",
+  "implementation": {
+    "language": "pytorch-python",
+    "entrypoints": [
+      "run"
+    ],
+    "id": "pytorch-python"
+  },
+  "operatorProfile": {
+    "operator": "row_softmax",
+    "version": "generic-v1"
+  },
+  "sourceFiles": [
+    {
+      "path": "run.py",
+      "role": "entrypoint"
+    },
+    {
+      "path": "oracle.py",
+      "role": "oracle"
+    }
+  ],
+  "testMatrix": {
+    "environments": [
+      "Ascend910B"
+    ],
+    "testSpec": {
+      "schemaVersion": "operator-studio.test-spec/v1",
+      "acceptancePolicy": {
+        "schemaVersion": "operator-studio.acceptance-policy/v1",
+        "protectedProfiles": [
+          "primary",
+          "small",
+          "boundary"
+        ],
+        "maxRegressionFraction": 0.03,
+        "successTarget": {
+          "mode": "strict-improvement"
+        }
+      },
+      "generation": {
+        "deterministic": true,
+        "seed": 10409
+      },
+      "correctness": {
+        "requestedCases": 24,
+        "requiredCategories": [
+          "minimal",
+          "representative",
+          "boundary",
+          "ragged"
+        ],
+        "atol": 0.001,
+        "rtol": 0.001,
+        "toleranceScope": "output-dtype",
+        "requireCosDiffBelow": 1e-05,
+        "tensors": {
+          "inputs": [
+            {
+              "name": "x",
+              "dtype": "float32",
+              "shape": [
+                "M",
+                "N"
+              ],
+              "layout": "contiguous"
+            }
+          ],
+          "outputs": [
+            {
+              "name": "out",
+              "dtype": "float32",
+              "shape": [
+                "M",
+                "N"
+              ],
+              "layout": "contiguous"
+            }
+          ]
+        }
+      },
+      "benchmark": {
+        "requiredProfiles": [
+          "primary",
+          "small",
+          "boundary"
+        ],
+        "primaryProfile": "primary",
+        "warmup": 50,
+        "repeats": 200,
+        "settleTolerance": 0.02,
+        "maxSettlements": 8,
+        "shapes": [
+          {
+            "name": "primary",
+            "dims": {
+              "M": 512,
+              "N": 2048
+            },
+            "inputShapes": {
+              "x": [
+                512,
+                2048
+              ]
+            }
+          },
+          {
+            "name": "small",
+            "dims": {
+              "M": 16,
+              "N": 64
+            },
+            "inputShapes": {
+              "x": [
+                16,
+                64
+              ]
+            }
+          },
+          {
+            "name": "boundary",
+            "dims": {
+              "M": 127,
+              "N": 1025
+            },
+            "inputShapes": {
+              "x": [
+                127,
+                1025
+              ]
+            }
+          }
+        ]
+      }
+    }
+  },
+  "sourcePolicy": {
+    "mode": "existing-source-project",
+    "strictZeroSource": false
+  },
+  "baseline": null,
+  "baselineFile": "oracle.py",
+  "semanticDraft": {
+    "operator": "row_softmax",
+    "inputs": [
+      {
+        "name": "x",
+        "dtype": "float32",
+        "shape": [
+          "M",
+          "N"
+        ],
+        "layout": "contiguous"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "out",
+        "dtype": "float32",
+        "shape": [
+          "M",
+          "N"
+        ],
+        "layout": "contiguous"
+      }
+    ],
+    "math": {
+      "formula": "out[m,n] = exp(x[m,n] - max_j x[m,j]) / sum_j exp(x[m,j] - max_k x[m,k]); normalize along N"
+    },
+    "invariants": [
+      "不修改输入；每次返回新的确定性结果；输出保持输入形状和 dtype；不得缓存答案、识别测试场景或导入/修改 oracle.py。"
+    ],
+    "edgeCases": {
+      "behavior": [
+        "仅有限 float32 输入，M、N 为正整数；N=1 输出全1；覆盖非对齐尺寸；不声明空张量和 NaN/Inf 支持。"
+      ]
+    }
+  },
+  "executionMode": "iterate",
+  "testScenario": {
+    "id": "generic-operator-v1"
+  },
+  "objective": {
+    "mode": "maximize",
+    "metric": "latency p50",
+    "direction": "minimize"
+  },
+  "missionBudgetMs": 900000,
+  "start": false
+}

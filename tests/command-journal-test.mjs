@@ -1,12 +1,14 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { mkdtemp, readFile, rm, stat } from 'node:fs/promises';
+import { mkdtemp, readFile, readdir, rename, rm, stat } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createCommandJournal, executeCommand, reconcileCommandJournal } from '../client-runtime/command-journal.mjs';
+import {cpuReferenceEnvironment,awaitCPUReferenceRelease,appendFixtureInputCases,freezeFixtureSemantics,normalizeMissionTestMatrix,trackOwnedFixtureChild,stopOwnedFixtureChild,assertOwnedTemporaryRoot} from './owned-fixture-lifecycle.mjs';
 
 const root = await mkdtemp(path.join(os.tmpdir(), 'operator-journal-'));
+const fixtureChildren=[];
 const journalFile = path.join(root, 'journal', 'command-journal.jsonl');
 const journal = createCommandJournal({ filePath: journalFile });
 
@@ -22,6 +24,61 @@ const fakeSave = async (state) => { state.stateVersion = (Number(state.stateVers
 const makeState = () => ({ activeMissionId: 'MIS_T', stateVersion: 0, commandJournalSeq: 0, applied: null, counter: 0, runtimeEvents: [], auditEvents: [] });
 
 try {
+  // A Windows replacement conflict after submission must retry only the file
+  // rename. Readers retain the old complete intent until prepared is durable.
+  for (const failure of ['transient', 'permanent', 'nonretryable']) {
+    const retryFile = path.join(root, `replace-${failure}.jsonl`);
+    let effects = 0, applies = 0, conflicts = 0, faultEnabled = true;
+    let originalBytes, preparedBytes;
+    const retryJournal = createCommandJournal({ filePath: retryFile, renameFile: async (from, to) => {
+      const bytes = await readFile(from, 'utf8');
+      const entry = JSON.parse(bytes.trim());
+      if (faultEnabled && entry.status === 'prepared') {
+        const previous = await readFile(to, 'utf8');
+        originalBytes ??= previous; preparedBytes ??= bytes;
+        assert.equal(previous, originalBytes, 'old journal stays intact during replacement conflicts');
+        assert.equal(bytes, preparedBytes, 'retry uses exactly the same durable prepared bytes');
+        assert.equal(JSON.parse(previous.trim()).status, 'preparing');
+        assert.equal(JSON.parse(previous.trim()).effectStarted, true);
+        conflicts++;
+        if (failure !== 'transient' || conflicts <= 3) {
+          throw Object.assign(new Error('Injected atomic replacement conflict'), {
+            code: failure === 'nonretryable' ? 'EIO' : ['EPERM', 'EBUSY', 'EACCES'][(conflicts - 1) % 3],
+          });
+        }
+      }
+      await rename(from, to);
+    } });
+    const retryState = makeState();
+    const prepared = { payload: { taskId: 'submitted-once' }, result: { taskId: 'submitted-once' } };
+    const retryRegistry = { submit: {
+      prepare: async () => { effects++; return prepared; },
+      apply: (state, payload) => { applies++; state.taskId = payload.taskId; },
+      isApplied: state => state.taskId === 'submitted-once',
+    } };
+    const execute = () => executeCommand({ journal: retryJournal, registry: retryRegistry,
+      saveState: fakeSave, state: retryState, type: 'submit', idempotencyKey: 'submit-once' });
+    if (failure === 'transient') {
+      assert.equal((await execute()).status, 'applied');
+      assert.equal(conflicts, 4, 'all three transient error classes reach the bounded retry');
+      assert.equal((await execute()).status, 'skipped_idempotent');
+    } else {
+      await assert.rejects(execute(), error => error.code === (failure === 'permanent' ? 'EACCES' : 'EIO'));
+      assert.equal(conflicts, failure === 'permanent' ? 12 : 1, 'persistent errors are bounded; unrelated errors are immediate');
+      assert.equal(await readFile(retryFile, 'utf8'), originalBytes);
+      assert.equal(retryState.commandJournalSeq, 0);
+      assert.equal(applies, 0);
+      await assert.rejects(execute(), { code: 'COMMAND_EFFECT_OUTCOME_UNKNOWN' });
+      assert.equal(effects, 1, 'failure does not authorize a second external submission');
+      faultEnabled = false;
+      retryRegistry.submit.recover = async () => ({ status: 'prepared', prepared });
+      assert.equal((await execute()).status, 'applied', 'authoritative recovery can later project the original task');
+    }
+    assert.equal(effects, 1); assert.equal(applies, 1);
+    assert.equal((await retryJournal.readAll())[0].status, 'applied');
+    assert.deepEqual((await readdir(root)).filter(name => name.startsWith(path.basename(retryFile) + '.')), []);
+  }
+
   // ---- 1. journal 基础：append / findByKey / nextSeq / patch ----
   await journal.append({ seq: 1, commandId: 'cmd_1', idempotencyKey: 'k1', type: 'x', missionId: 'MIS_T', payload: {}, stateVersionBefore: 0, status: 'applied' });
   await journal.append({ seq: 2, commandId: 'cmd_2', idempotencyKey: 'k2', type: 'y', missionId: 'MIS_T', payload: {}, stateVersionBefore: 0, status: 'applied' });
@@ -46,6 +103,25 @@ try {
   applyCalls = 0;
   r = await executeCommand({ journal, saveState: fakeSave, registry, state: s, type: 'test-cmd', body: { id: 'a' } });
   assert.equal(r.status, 'skipped_idempotent');
+
+  // Saving a diagnostic can succeed before final journal acknowledgement.
+  // Immediate explicit retry acknowledges the committed cursor without replay,
+  // then permits a new attempt only when the command predicate requires one.
+  const diagnosticJournal = createCommandJournal({ filePath: path.join(root, 'diagnostic.jsonl') });
+  let diagnosticPrepares = 0, diagnosticApplies = 0;
+  const diagnosticRegistry = { diagnose: { tracksEffects: true, keyFor: () => 'diagnose', isApplied: () => false,
+    prepare: async () => ({ payload: { attempt: ++diagnosticPrepares } }),
+    apply: state => { diagnosticApplies++; state.diagnostic = 'known read failure'; } } };
+  const diagnosticState = makeState();
+  const firstDiagnostic = await executeCommand({ journal: diagnosticJournal, registry: diagnosticRegistry,
+    saveState: fakeSave, state: diagnosticState, type: 'diagnose' });
+  await diagnosticJournal.patch(firstDiagnostic.entry.seq, { status: 'prepared', stateVersionAfter: null });
+  const nextDiagnostic = await executeCommand({ journal: diagnosticJournal, registry: diagnosticRegistry,
+    saveState: fakeSave, state: diagnosticState, type: 'diagnose' });
+  assert.equal(nextDiagnostic.entry.seq, firstDiagnostic.entry.seq + 1);
+  assert.equal(diagnosticPrepares, 2);
+  assert.equal(diagnosticApplies, 2, 'the old diagnostic was not replayed');
+  assert.equal((await diagnosticJournal.readAll())[0].status, 'applied');
   assert.equal(applyCalls, 0);
   assert.equal(s.applied, 'a');
 
@@ -95,12 +171,16 @@ try {
   const smokeRoot = path.join(root, 'integration');
   const baseUrl = `http://127.0.0.1:${port}`;
   const testService = spawn('node', ['test-service/mock-server.mjs'], { cwd: rootDir, stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, TEST_SERVICE_PORT: String(testServicePort), TEST_SERVICE_MOCK_DURATION_MS: '100' } });
-  const child = spawn('node', ['client-runtime/local-server.mjs'], { cwd: rootDir, stdio: ['ignore', 'pipe', 'pipe'], env: {
+  const child = spawn('node', ['client-runtime/local-server.mjs'], { cwd: rootDir, stdio: ['ignore', 'pipe', 'pipe'], env: cpuReferenceEnvironment({
     ...process.env, API_PORT: String(port), SERVE_WEB: 'false',
     OPERATOR_DATA_DIR: path.join(smokeRoot, 'data'), OPERATOR_RUNTIME_DIR: path.join(smokeRoot, 'runtime'),
     OPERATOR_RUNTIME_MODE: 'reference-fixture', OPERATOR_TEST_SERVICE_URL: `http://127.0.0.1:${testServicePort}`,
     OPERATOR_AUTO_TICK: '0',
-  } });
+  }) });
+  fixtureChildren.push(trackOwnedFixtureChild(testService),trackOwnedFixtureChild(child));
+  const runtimeLogs=[];
+  for(const [label,process] of [['runtime',child],['mock-service',testService]])
+    for(const stream of [process.stdout,process.stderr])stream.on('data',chunk=>runtimeLogs.push(`${label}: ${chunk}`));
   const request = async (pathname, options = {}) => {
     const response = await fetch(`${baseUrl}${pathname}`, { ...options, headers: { 'Content-Type': 'application/json', ...(options.headers || {}) } });
     const payload = await response.json();
@@ -137,7 +217,7 @@ try {
     for (let attempt = 0; attempt < 100; attempt += 1) {
       try { await request('/api/health'); return; } catch { await new Promise((resolve) => setTimeout(resolve, 100)); }
     }
-    throw new Error('Journal test server did not start.');
+    throw new Error(`Journal test server did not start.\n${runtimeLogs.join('')}`);
   };
 
   try {
@@ -148,9 +228,11 @@ try {
     await request(`/api/missions/${missionId}/runs`, { method: 'POST', body: '{}' });
     let state;
     state = await waitForState((snapshot) => snapshot.agent.status === 'awaiting_action', 'initial agent readiness');
+    state = await awaitCPUReferenceRelease(request,state);
+    const matrix=normalizeMissionTestMatrix({ environments: ['C500'], stages: ['Correctness', 'Full Benchmark'] });
 
     // ---- 8. baseline start-benchmark：必须先跑 PyTorch reference 权威来源单文件 baseline，且允许在 patch 前运行 ----
-    const baselineRunPy = [
+    const baselineRunPy = appendFixtureInputCases([
       'def get_inputs():',
       '    import torch',
       '    return {"x": torch.arange(1024, dtype=torch.float32), "y": torch.ones(1024, dtype=torch.float32)}',
@@ -161,7 +243,7 @@ try {
       'def reference(inputs):',
       '    return inputs["x"] + inputs["y"]',
       '',
-    ].join('\n');
+    ].join('\n'),matrix);
     const baselineSource = {
       authority: 'upstream',
       repository: 'https://github.com/flashinfer-ai/flashinfer.git',
@@ -170,17 +252,17 @@ try {
       operator: 'paged_decode',
       expandedSingleFile: true,
     };
-    const missingSource = await requestFailure('/api/actions/start-benchmark', { method: 'POST', body: JSON.stringify({ purpose: 'baseline', runPy: baselineRunPy, matrix: { environments: ['C500'], stages: ['Correctness', 'Full Benchmark'] } }) });
+    const missingSource = await requestFailure('/api/actions/start-benchmark', { method: 'POST', body: JSON.stringify({ purpose: 'baseline', runPy: baselineRunPy, matrix }) });
     assert.equal(missingSource.status, 400);
     assert.equal(missingSource.payload.code, 'BASELINE_SOURCE_REQUIRED');
-    const naiveBaseline = await request('/api/actions/start-benchmark', { method: 'POST', body: JSON.stringify({ purpose: 'baseline', baselineKind: 'naive_v0', timeoutSeconds: 1, matrix: { environments: ['C500'], stages: ['Correctness', 'Full Benchmark'] } }) });
+    const naiveBaseline = await request('/api/actions/start-benchmark', { method: 'POST', body: JSON.stringify({ purpose: 'baseline', baselineKind: 'naive_v0', timeoutSeconds: 1, matrix }) });
     state = await waitForState((snapshot) => snapshot.benchmark.status === 'idle' && snapshot.baseline?.status === 'complete' && snapshot.baseline?.evidence?.runId === naiveBaseline.runId, 'naive baseline completion');
     assert.equal(state.baseline.kind, 'naive_v0');
     assert.equal(state.baseline.evidence.kind, 'naive_v0');
     assert.equal(state.baseline.evidence.source.authority, 'generated');
     assert.equal(state.baseline.evidence.source.basedOn, 'v0');
     assert.equal(state.baseline.resolution.strategy, 'fallback_naive_v0');
-    const baseline = await request('/api/actions/start-benchmark', { method: 'POST', body: JSON.stringify({ purpose: 'baseline', runPy: baselineRunPy, baselineSource, timeoutSeconds: 1, matrix: { environments: ['C500'], stages: ['Correctness', 'Full Benchmark'] } }) });
+    const baseline = await request('/api/actions/start-benchmark', { method: 'POST', body: JSON.stringify({ purpose: 'baseline', runPy: baselineRunPy, baselineSource, timeoutSeconds: 1, matrix }) });
     state = await waitForState((snapshot) => snapshot.benchmark.status === 'idle' && snapshot.baseline?.status === 'complete' && snapshot.baseline?.evidence?.runId === baseline.runId, 'authoritative baseline completion');
     assert.equal(state.benchmark.status, 'idle');
     assert.equal(state.baseline.status, 'complete');
@@ -193,7 +275,8 @@ try {
     await request('/api/actions/apply-patch', { method: 'POST', body: JSON.stringify({ candidate: 'candidate-02' }) });
 
     // ---- 9. candidate start-benchmark：命令日志记录 + guard 阻止重复提交 → 队列只有 1 个候选任务 ----
-    const body = JSON.stringify({ timeoutSeconds: 1, matrix: { environments: ['C500'], stages: ['Correctness', 'Full Benchmark'] } });
+    const body = JSON.stringify({ timeoutSeconds: 1, matrix });
+    await freezeFixtureSemantics(request,missionId);
     const first = await request('/api/actions/start-benchmark', { method: 'POST', body });
     const secondFailure = await requestFailure('/api/actions/start-benchmark', { method: 'POST', body });
     assert.equal(secondFailure.status, 409);
@@ -259,11 +342,12 @@ try {
 
     console.log('[journal] durable command journal passed');
   } finally {
-    child.kill('SIGTERM');
-    testService.kill('SIGTERM');
-    await new Promise((resolve) => setTimeout(resolve, 250));
+    await request('/api/actions/stop-mission',{method:'POST',body:'{}'}).catch(()=>{});
+    await Promise.all(fixtureChildren.map(child=>stopOwnedFixtureChild(child)));
   }
 } finally {
+  await Promise.all(fixtureChildren.map(child=>stopOwnedFixtureChild(child)));
+  assertOwnedTemporaryRoot(root);
   for (let attempt = 0; attempt < 6; attempt += 1) {
     try { await rm(root, { recursive: true, force: true }); break; } catch (error) {
       if (!['ENOTEMPTY', 'EPERM', 'EACCES'].includes(error.code) || attempt === 5) throw error;

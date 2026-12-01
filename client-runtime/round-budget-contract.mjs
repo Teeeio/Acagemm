@@ -1,5 +1,18 @@
 // Pure persisted round-clock contract. No provider, filesystem or timer effects.
 export const ROUND_BUDGET_MS = 15 * 60 * 1000;
+export const DEFAULT_MISSION_BUDGET_MS = 2 * 60 * 60 * 1000;
+export const activeMissionBudgetMs = (state = {}) => {
+  const direct = Number(state.missionBudgetMs || 0);
+  if (direct > 0) return direct;
+  const mission = (state.missions || []).find(item => item.id === state.activeMissionId);
+  const budget = Number(mission?.missionBudgetMs || 0);
+  return budget > 0 ? budget : null;
+};
+export const remainingMissionBudgetMs = (state = {}, { nowMs = Date.now() } = {}) => {
+  const startedAt = state.missionBudgetStartedAt || state.iterationStats?.loopStartedAt;
+  const elapsed = startedAt ? Math.max(0, nowMs - new Date(startedAt).getTime()) : 0;
+  return Math.max(0, (activeMissionBudgetMs(state) || DEFAULT_MISSION_BUDGET_MS) - elapsed);
+};
 const fail = (code, message, details = {}) => Object.assign(new Error(message), { code, status: 409, retryable: false, details });
 const clockValue = (nowMs) => {
   if (!Number.isFinite(nowMs) || !Number.isFinite(new Date(nowMs).getTime())) throw fail('ROUND_BUDGET_CLOCK_INVALID', 'Round budget requires a finite timestamp.');
@@ -63,7 +76,7 @@ export const ensureRoundBudgetStarted = (state = {}, { nowMs = Date.now(), allow
 };
 
 export const completeRoundBudget = (state = {}, { nowMs = Date.now() } = {}) => {
-  const budget = inspectRoundBudget(state, { nowMs });
+  const budget = inspectBudget(state, { nowMs });
   const previous = state.iterationStats?.roundBudget;
   if (!previous || previous.status !== 'active' || budget.status === 'invalid' || budget.expired) return { state, changed: false };
   state.iterationStats = { ...state.iterationStats, roundBudget: { ...previous, status: 'completed',

@@ -1,0 +1,109 @@
+{
+  "schemaVersion": "operator-studio.test-spec/v1",
+  "acceptancePolicy": {
+    "schemaVersion": "operator-studio.acceptance-policy/v1",
+    "protectedProfiles": [
+      "primary",
+      "small",
+      "boundary"
+    ],
+    "maxRegressionFraction": 0.03,
+    "successTarget": {
+      "mode": "strict-improvement"
+    }
+  },
+  "generation": {
+    "deterministic": true,
+    "seed": 10409
+  },
+  "correctness": {
+    "requestedCases": 24,
+    "requiredCategories": [
+      "minimal",
+      "representative",
+      "boundary",
+      "ragged"
+    ],
+    "atol": 0.001,
+    "rtol": 0.001,
+    "toleranceScope": "output-dtype",
+    "requireCosDiffBelow": 1e-05,
+    "tensors": {
+      "inputs": [
+        {
+          "name": "x",
+          "dtype": "float32",
+          "shape": [
+            "M",
+            "N"
+          ],
+          "layout": "contiguous"
+        }
+      ],
+      "outputs": [
+        {
+          "name": "out",
+          "dtype": "float32",
+          "shape": [
+            "M",
+            "N"
+          ],
+          "layout": "contiguous"
+        }
+      ]
+    }
+  },
+  "benchmark": {
+    "requiredProfiles": [
+      "primary",
+      "small",
+      "boundary"
+    ],
+    "primaryProfile": "primary",
+    "warmup": 50,
+    "repeats": 200,
+    "settleTolerance": 0.02,
+    "maxSettlements": 8,
+    "shapes": [
+      {
+        "name": "primary",
+        "dims": {
+          "M": 512,
+          "N": 2048
+        },
+        "inputShapes": {
+          "x": [
+            512,
+            2048
+          ]
+        }
+      },
+      {
+        "name": "small",
+        "dims": {
+          "M": 16,
+          "N": 64
+        },
+        "inputShapes": {
+          "x": [
+            16,
+            64
+          ]
+        }
+      },
+      {
+        "name": "boundary",
+        "dims": {
+          "M": 127,
+          "N": 1025
+        },
+        "inputShapes": {
+          "x": [
+            127,
+            1025
+          ]
+        }
+      }
+    ]
+  }
+}

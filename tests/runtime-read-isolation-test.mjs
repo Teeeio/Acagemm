@@ -25,6 +25,7 @@ const queuePath = path.join(runtimeDir, 'operator-test-queue.jsonl');
 const journal = createCommandJournal({ filePath: path.join(runtimeDir, 'command-journal.jsonl') });
 let child = null;
 let stderr = '';
+let stdout = '';
 const stop = async () => {
   if (!child || child.exitCode != null) return;
   const exited = new Promise((resolve) => child.once('exit', resolve));
@@ -38,12 +39,13 @@ const request = async (route, options = {}) => {
   return body;
 };
 const start = async (autoTick) => {
-  stderr = '';
+  stderr = ''; stdout = '';
   child = spawn(process.execPath, ['client-runtime/local-server.mjs'], {
-    cwd: path.resolve(import.meta.dirname, '..'), windowsHide: true, stdio: ['ignore', 'ignore', 'pipe'],
+    cwd: path.resolve(import.meta.dirname, '..'), windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'],
     env: {
       ...process.env, API_PORT: String(port), SERVE_WEB: 'false',
       OPERATOR_AUTO_TICK: autoTick, OPERATOR_AUTO_TICK_INTERVAL_MS: '1000',
+      OPERATOR_RUNTIME_TIMING: autoTick === '0' ? '1' : '0',
       OPERATOR_RUNTIME_OWNER_PID: String(process.pid),
       OPERATOR_HARDWARE_DISABLED: '1', OPERATOR_TEST_BACKEND: 'local-c500',
       OPERATOR_LOCAL_C500_MOCK: '1', OPERATOR_LOCAL_C500_SIMULATION: '1',
@@ -51,6 +53,7 @@ const start = async (autoTick) => {
     },
   });
   child.stderr.on('data', (chunk) => { stderr += chunk; });
+  child.stdout.on('data', (chunk) => { stdout += chunk; });
   for (let attempt = 0; attempt < 150; attempt += 1) {
     assert.equal(child.exitCode, null, stderr);
     try { await request('/api/health'); return; } catch { await sleep(100); }
@@ -92,6 +95,23 @@ try {
   const before = await readFile(statePath, 'utf8');
   const queueBefore = await readFile(queuePath, 'utf8');
   const initial = JSON.parse(before);
+  const history = await request('/api/missions/' + initial.activeMissionId + '/traces?kind=mission');
+  assert.equal(history.records.length, 1, 'production HTTP uses the committed trace store');
+  assert.equal(history.records[0].missionId, initial.activeMissionId);
+  assert.equal(history.coverage.status, 'recording');
+  const { __bridge: evaluationBridge, ...evaluation } = await request('/api/missions/' + initial.activeMissionId + '/evaluation');
+  assert.ok(evaluationBridge, 'normal HTTP bridge metadata remains on the transport envelope');
+  const exportedEvaluation = await request('/api/missions/' + initial.activeMissionId + '/evaluation/export');
+  assert.deepEqual(exportedEvaluation.report, evaluation);
+  assert.equal(evaluation.source.traceHead, initial.iterationTrace.head);
+  const { buildIterationEvaluation } = await import('../client-runtime/iteration-evaluation.mjs');
+  assert.deepEqual(buildIterationEvaluation({ missionId: initial.activeMissionId, records: exportedEvaluation.records, source: evaluation.source }), evaluation);
+  assert.equal(evaluation.publication.grantedByReport, false);
+  assert.ok(exportedEvaluation.markdown.includes('Mission 迭代评价'));
+  assert.equal(await readFile(statePath, 'utf8'), before, 'evaluation/export are read-only, without advancement');
+  assert.equal(await readFile(queuePath, 'utf8'), queueBefore);
+  const invalidTrace = await fetch(baseUrl + '/api/missions/' + initial.activeMissionId + '/traces?limit=201');
+  assert.equal(invalidTrace.status, 400);
   const experienceBase = '/api/projects/' + encodeURIComponent(initial.projects[0].id) + '/experiences';
   assert.equal((await request(experienceBase)).experiences.length, 0);
   const createdExperience = await request(experienceBase, { method: 'POST', body: JSON.stringify({
@@ -133,6 +153,18 @@ try {
   assert.equal(await readFile(queuePath, 'utf8'), queueBefore, 'task inspection must not dispatch/poll hardware');
 
   const advanced = (await request('/api/runtime/advance', { method: 'POST' })).state;
+  await sleep(30); // Drain only the local stdout pipe, never advance the workflow.
+  const timings = stdout.split(/\r?\n/).filter(line => line.startsWith('[runtime-timing] '))
+    .map(line => JSON.parse(line.slice('[runtime-timing] '.length)));
+  for (const stage of ['state.load', 'state.clone', 'state.save', 'writer.wait', 'writer.http-mutation', 'scope.view', 'scope.merge', 'pipeline.advanceQueue'])
+    assert.ok(timings.some(row => row.stage === stage), 'actual composition must record the ' + stage + ' span');
+  for (const row of timings) {
+    assert.equal(row.schemaVersion, 'operator-studio.runtime-timing/v1');
+    assert.ok(Number.isFinite(row.durationMs) && row.durationMs >= 0);
+    assert.ok(['completed', 'failed'].includes(row.outcome));
+    assert.ok(JSON.stringify(row).length < 1024, 'timings carry bounded identities, not source/state/payload bodies');
+    assert.ok(Object.keys(row).every(key => ['schemaVersion', 'component', 'pid', 'stage', 'startedAt', 'durationMs', 'outcome', 'missionId', 'stateVersion', 'packageDigest'].includes(key)));
+  }
   assert.equal(advanced.agent.status, 'awaiting_action');
   assert.ok(advanced.stateVersion > initial.stateVersion);
   assert.notEqual((await queue.readTask(task.taskId)).status, 'waiting', 'explicit advance drives the queue');
@@ -190,6 +222,7 @@ try {
     await sleep(100);
   }
   assert.equal(autonomous.agent.status, 'awaiting_action', 'background tick must progress without clients: ' + stderr);
+  assert.equal(stdout.includes('[runtime-timing] '), false, 'disabled timings must leave the ordinary log path unchanged');
   console.log('[runtime-read-isolation] GET/SSE/queue inspection, journal safety and autonomous tick passed');
 } finally {
   await stop();

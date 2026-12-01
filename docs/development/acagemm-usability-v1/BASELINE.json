@@ -1,0 +1,335 @@
+{
+  "schema": "acagemm-usability-v1/baseline",
+  "capturedAt": "2026-09-21",
+  "revision": 4,
+  "revisionNote": "r2 修正 r1 的一处错误结论：r1 写「当前生产版本的真实模型+GPU 证据不存在」，实测为假。真实 GPU+真实模型证据存在且为绿，但它来自 e2e:shared-gpu-agent-iteration 驱动，不是正式入口。r2 同时补入 181 项 test: 脚本全绿、5 次冷启动终态、以及一条隔离相关的新发现。r3 逐条定性与复核：① F3 定性为断言口径陈旧（非隔离越界）且已由 b5ca09e 修好，从 failures 移入 alreadyDone[D6]；② F5 的两项缺陷定性为潜在、非已发生，并更正 r2 对一处证据字段的误认（那是 upstream.implementation，不是 Mission.implementation）；③ 记入一次在 HEAD 上重跑的两套发布/健壮性门禁结果，替代 r2 里按日志时间推断的记录。r4 只做一件事：更正 F4。r1 把本地自定义 kernel 编译链的缺口归因为「缺 triton 与 ninja 两个包」，r4 实测该归因不成立——真因是本机中文区域设置与仓库非 ASCII 路径，与 CUDA 无关，且缺口根本不存在。F4 从 failures 移入 alreadyDone[D7]，environment.customKernelToolchain.verdict 由 gap 改为 available，其 impact 里「§15.2 第 5 条在本机不可得」这句已失效的断言随之作废；§15.2 第 5 条现已由三个 kernel 家族实测覆盖。r4 未改任何冻结契约、门禁、容差或候选，未产生提交。",
+
+  "plan": {
+    "document": ".dev_plan/Acagemm_Iteration_Plan_v1.md",
+    "startHere": ".dev_plan/START_HERE_FOR_DEVELOPMENT_AGENT.md",
+    "batch": "P0",
+    "progressAtR4": "P0 完成；P1-1…P1-8 完成；P2 完成；P3 1/2/3/5 完成、4/6/7/8 复核为已成立；P4 1–5 全部完成；G-LOCAL-CORE 本机两次整批运行均 gateMet。P5 因无 Ascend/MUSA 设备阻塞，P6 本批不做。P0–P4 与 G-LOCAL 的全部改动在 r4 时仍全部未提交。",
+    "explicitlyNotStarted": [
+      "P6 双候选并行（须先经第 10 节契约与预算验收）",
+      "Planner 重构（START_HERE 明确禁止先做）"
+    ]
+  },
+
+  "repository": {
+    "branch": "handoff/codex-job-supervisor-p1",
+    "head": "ce563f3e885992f9b759da451979e6151b54e160",
+    "headSubject": "chore(agents): 同步 dispatch 托管的 native-codex 协作块",
+    "matchesPlanCheckBase": true,
+    "dirty": {
+      "modifiedTrackedFiles": [],
+      "untrackedOnly": [".codex/", ".dev_plan/", ".dispatch/", ".dispatch-backups/"],
+      "note": "工作树无被修改的已跟踪文件；上述四项均为未跟踪的开发工具目录，非产品源码。",
+      "noteAtR4": "这是 P0 捕获时刻的快照，不是当前状态。r4 时工作树已累积 84 个被修改的已跟踪文件（P1–P4 的产品改动），全部未提交；HEAD 仍是上方的 ce563f3。HEAD 字段本身未过期，故不改。"
+    },
+    "protectedChanges": {
+      "policy": "不 checkout main、不 reset、不 stash/pop、不清理工作区",
+      "atRisk": "无。P0 未发现待保护的用户改动需要额外保全。"
+    },
+    "remotes": {
+      "origin": "https://github.com/Teeeio/Acagemm.git",
+      "gitee": "https://gitee.com/kirinn99/operator-studio-c500-tester.git",
+      "note": "本批不 push、不合入 main、不推 gitee。"
+    }
+  },
+
+  "environment": {
+    "os": "Windows 10 Home China 10.0.19045, win32 x64",
+    "node": "v22.23.2",
+    "gpu": {
+      "model": "NVIDIA GeForce RTX 3060 Laptop GPU",
+      "vramMiB": 6144,
+      "driver": "551.78",
+      "architecture": ["sm86"]
+    },
+    "cudaToolchain": {
+      "nvcc": "release 12.4, V12.4.131",
+      "cudaPath": "C:\\Program Files\\NVIDIA GPU Computing Toolkit\\CUDA\\v12.4"
+    },
+    "python": {
+      "resolvedByRuntime": "<root>/.gpu-venv/Scripts/python.exe",
+      "resolvedHow": "client-runtime/platform-runtime.mjs:25-43 — OPERATOR_GPU_PYTHON → PYTHON → .gpu-venv → .venv → venv → 裸 python；两者均未设置，.gpu-venv 存在，故命中 .gpu-venv",
+      "resolvedEnv": { "version": "3.12.2", "torch": "2.6.0+cu124", "torchCuda": "12.4", "cudaAvailable": true },
+      "decoyOnPath": {
+        "path": "F:\\Python312\\python.exe（裸 `python`；`PYTHON` 未设置）",
+        "torch": "2.6.0+cpu",
+        "cudaAvailable": false,
+        "note": "本机 PATH 默认解释器，CPU-only。任何写死 `process.env.PYTHON || 'python'` 的代码在本机都会落到它上面。"
+      }
+    },
+    "customKernelToolchain": {
+      "verdict": "available",
+      "have": ["nvcc 12.4", "MSVC 14.44.35207 + Windows SDK 10.0.26100.0", "ninja 1.13.2（r4 装入 .gpu-venv）", "torch 2.6.0+cu124 on .gpu-venv"],
+      "missing": ["triton（.gpu-venv 与 conda pytorch env 均无；手写 CUDA C++ 已覆盖计划要求的三个 kernel 家族，故不构成缺口）"],
+      "probe": "以 .gpu-venv 跑一次 load_inline 的 CUDA C++ 扩展编译（含一次 128 元素 kernel 真执行）：编译阶段失败于 RuntimeError: Ninja is required to load C++ extensions。脚本 .operator-studio-local/probe/cuda-extension-probe.py。",
+      "probeVerdict": "r1 据该 probe 把缺口归因为「缺 ninja 与 triton 两个包」。r4 判定该归因不成立：装 ninja 只是必要条件之一。",
+      "supersededByR4": "真因是本机中文区域设置与仓库非 ASCII 路径，与 CUDA 无关：① %TEMP% 落在 C:\\Users\\棉被暖人心 之下，nvcc 自身的 MSVC 引导在非 ASCII 短名上失败（nvcc fatal: Could not set up the environment for Microsoft Visual Studio）；② torch 按区域编码 cp936 写 build.ninja 而 ninja 按 UTF-8 读，include 路径到 cl.exe 时已乱码（C1083）。修法：TMP/TEMP 指向仓外 ASCII 目录 C:\\nvcc-tmp，解释器启动前设 PYTHONUTF8=1，并删除一次修复前写下的 cp936 build.ninja。r4 实测三个家族手写 kernel（元素级/归约/GEMM）均编译、加载、在 RTX 3060 Laptop 上真执行且对独立 torch 参考数值正确，一条命令可复现；结论、边界与两个曾被怀疑为真因但实测为假的方向（非 ASCII 源码路径、subst 盘符）见 docs/development/NVIDIA_NATIVE_COVERAGE.md。",
+      "unblock": "两个纯 Python 包装入已忽略的仓内 .gpu-venv，不涉及 WSL/驱动/SDK；r4 只补装了 ninja，仍不涉及 WSL/驱动/SDK。",
+      "decisionBasis": "计划 §15.2 第 5 条已裁定缺口可保留，G-LOCAL-CORE 可用真实 CUDA/PyTorch 任务完成。本批按缺口记录，不擅自安装。"
+    },
+    "providers": {
+      "claudeCli": "2.1.278 (Claude Code)",
+      "codexCli": "codex-cli 0.155.0",
+      "defaultRuntimeMode": "claude-code",
+      "note": "两个 CLI 均已安装；codex-cli 仅在显式 OPERATOR_RUNTIME_MODE=codex-cli 时使用（冷启动 E2E 走它）。"
+    },
+    "networkBlocker": {
+      "fact": "~/.gitconfig 设 http.proxy/https.proxy = http://127.0.0.1:7890，运行时 git 信任配置以 [include] path = ~/.gitconfig 继承之。",
+      "measured": "同一条 git clone --depth=1 --filter=blob:none flashinfer：走代理 150s 只传 9.3M 后 fatal: fetch-pack: invalid index-pack output；绕开后 53s 完成 292M，工作树干净。",
+      "workaround": "仅对单个进程绕开（env -u *_proxy + 置空 http.proxy/https.proxy）。不得修改用户全局 git 配置。",
+      "status": "环境事实；重跑任何真实来源采集的前置条件。"
+    }
+  },
+
+  "productionEntry": {
+    "actual": "npm run tester:c500 → tools/local-c500-tester/launcher.cjs → tools/local-c500-tester/tui.mjs → 派生 client-runtime/local-server.mjs",
+    "authority": ["README.md:310-313", "docs/development/TEAM_HANDOFF.md:134"],
+    "notTheEntry": {
+      "start": "node client-runtime/start.mjs — 单端口 Web 客户端；README.md:3-4 明确 src/ 为开发客户端，不是当前生产操作入口",
+      "dev": "node client-runtime/dev.mjs — 同上，另起 Vite"
+    },
+    "docConflict": {
+      "note": "README.md:59-60/312-313 称 tester:c500 为保留的 C500/C550 兼容 launcher，TEAM_HANDOFF.md:134 称之为生产入口。两种口径并存，本批不擅自改文档；按计划 §14 P1-1「保留历史 c500 命令兼容，不误称它已变通用」处理。"
+    },
+    "backendSelection": {
+      "launcherHardPins": "launcher.cjs:41 写入 OPERATOR_TEST_BACKEND: 'local-c500'（直接覆盖，非继承），并 delete OPERATOR_MUXI_DEVICE / OPERATOR_LOCAL_C500_COMMAND / LOCAL_C500_API_URL",
+      "shellAlsoPins": "scripts/c500-test.sh:20 export OPERATOR_TEST_BACKEND=\"local-c500\"",
+      "consequence": "正式入口无法通过环境变量切到 local-shared-gpu（README.md:312-313 亦如此声明）。真实 NVIDIA 后端目前只有 E2E driver 能到达。",
+      "gatingPreflight": "tui.mjs:253 启动时调用 assertProductionPreflight(await runDoctor())"
+    }
+  },
+
+  "sourceObservations": [
+    { "id": "S1", "claim": "新提交在 handoff 分支，不在 main", "verdict": "holds",
+      "evidence": "HEAD = ce563f3e885992f9b759da451979e6151b54e160，与计划核查基线一致；remote main 仍为 73d1fe8c。" },
+    { "id": "S2", "claim": "research-policy 已统一自动研究策略；联网只认 sourcePolicy.webResearchEnabled===true（默认关）；advisory 默认 90 秒", "verdict": "holds",
+      "evidence": ["research-policy.mjs:18 phases", "research-policy.mjs:21 RESEARCH_ADVISORY_BUDGET_MS=90_000", "research-policy.mjs:70 automaticEnabled", "research-policy.mjs:14 手动研究不受该开关约束"],
+      "test": "tests/research-policy-test.mjs" },
+    { "id": "S3", "claim": "iteration-loop 已有 available → selected → submitted 材料交付记录", "verdict": "holds",
+      "evidence": ["iteration-loop.mjs:120-123", "application/run-service.mjs:108 researchInjection status:'submitted' 带 digest/绑定"],
+      "consequence": "扩展交付协议，不新建研究消息队列。" },
+    { "id": "S4", "claim": "Candidate Prompt 已接入 advisoryInstruction", "verdict": "holds",
+      "evidence": ["agent-runtime.mjs:937,966,1070", "candidate-generation/prompt.mjs:61,96"] },
+    { "id": "S5", "claim": "inspectCandidateDiff 选 recommended 或第一个候选；准入依据是一个 Workspace Diff", "verdict": "holds",
+      "evidence": ["candidate-generation/admission.mjs:30", "admission.mjs:68-70 verifiedCandidates 收敛为单元素", "admission.mjs:56-57 sourceReferences 自报、不校验"],
+      "consequence": "candidates 数组不代表多候选已受支持（P6，本批不做）。" },
+    { "id": "S6", "claim": "执行包领域语言中立、内容寻址、独立验收，准入由可信适配器签发", "verdict": "holds",
+      "evidence": ["benchmark-package-preparation-service.mjs:18-23 经注入 store/adapter 产出四类 digest", "同文件:11 缺 oracleRunPy 即 PACKAGE_ORACLE_INVALID"],
+      "consequence": "不新建通用硬件/语言插件框架。" },
+    { "id": "S7", "claim": "生产包准备函数固定 language:'python'、environmentId:'local-shared-gpu'", "verdict": "holds",
+      "evidence": ["benchmark-package-preparation-service.mjs:19"] },
+    { "id": "S8", "claim": "通用 Triton 提示含 C550/MXMACA；未知语言落回 PyTorch；内容检查只检出 import/jit",
+      "verdict": "holds",
+      "evidence": ["operator-language.mjs:19", "operator-language.mjs:45-50 落回 adapters[0]", "tests/operator-language-test.mjs:15 把该回退断言为契约", "operator-language.mjs:18 requiredContent 仅匹配 import/@triton.jit", "对照 cuda-cpp-extension 的提示（:29）已中性"] },
+    { "id": "S9", "claim": "运行生命周期、状态仓库、队列已有身份、版本、取消、释放和恢复", "verdict": "holds",
+      "evidence": ["agent-runtime.mjs 取消单飞、默认 5s、释放屏障未确认不得推进", "agent-runtime.md 记录 deadline/stall/owner-loss 不得投影为成功终态"] },
+    { "id": "S10", "claim": "队列 prepared 绑定与恢复已存在", "verdict": "holds",
+      "evidence": ["docs/development/QUEUE_PREPARED_BINDING_ACCEPTANCE.md", "local-c500-service-client.mjs:333-363"] },
+    { "id": "S11", "claim": "来源修复区分临时 .acquiring-* 残骸与已登记来源；指定来源不可被语义来源顶替",
+      "verdict": "already_done",
+      "evidence": ["source-registry-integrity.mjs isAcquiringSourceDirectory / SOURCE_REPOSITORY_CHECKOUT_INCOMPLETE", "workspace-manager.mjs inspectSources 跳过临时克隆目录", "agent-runtime.mjs annotateCloneFailure", "evidence-state.mjs 白名单保留 skippedAuthority"],
+      "tests": ["tests/source-registry-integrity-test.mjs", "tests/research-policy-test.mjs"],
+      "regressionStatus": "两者 exit 0（2026-09-21 复核）",
+      "doNotRevert": "不得回退到「随便造个 baseline 继续」。" },
+    { "id": "S12", "claim": "文档已纠正 R8 完成状态，并说明 Wiki 通道启用不代表库中已有材料", "verdict": "already_done",
+      "evidence": ["commit 9cda216", "commit 650fe69"],
+      "doNotRedo": "不重跑旧 R8，不重做 Wiki 排序研究，也不把默认空库解释为它没有价值。" }
+  ],
+
+  "alreadyDone": [
+    { "id": "D1", "item": "strict Mission 在候选应用前停住（分派落回 + 按挂起动作判定待办）", "fixedAt": "33506cc",
+      "evidence": "tests/autopilot-dispatch-test.mjs（含反向断言）exit 0；tests/autopilot-strict-source-service-test.mjs exit 0",
+      "unverified": "真实 Codex 上未被走到。修完后唯一一次获授权的冷启动 E2E 超时于另一原因（5fbf644），baseline 未跑完，落回路径未被触发。",
+      "consequence": "不得计为「已在真实模型上打通」。" },
+    { "id": "D2", "item": "建议封装失败降级为「本轮无材料」而非卡死迭代循环", "fixedAt": "5fbf644",
+      "unverified": "同上，未在真实运行中被走到。对照：2026-09-21T01-39-48 那次运行的终态正是该缺陷（EXPERIENCE_INVALID 刷屏），属修复前原件。" },
+    { "id": "D3", "item": "P1-3 Prompt 工具说明与运行 Provider 一致", "verdict": "already_done",
+      "evidence": ["agent-boundary.mjs:46 只陈述两侧都成立的约束", "agent-boundary.mjs:27-30 明确不得声称「工具只能访问已授予根内路径」", "candidate-generation/classification.mjs:95-100 编辑工具 absent 与 failed 分开"],
+      "residual": "全仓 grep 未发现矛盾的 shell 能力声明。仅保留回归保护。" },
+    { "id": "D4", "item": "P1-7 语义 Oracle / 初始 baseline / 当前最佳三对象分离，目标阈值不阻断逐步爬升", "verdict": "already_done",
+      "evidence": ["accept-gate.mjs:323-342 单一 decision，adoption 与 publication 独立", "accept-gate.mjs:289-292 未达性能目标 → adoptionStatus='reference' 而非 blocked", "workflow-command-policy.mjs:126-141 采用写 currentBest，verified 只由 decision.publication 决定"],
+      "note": "不需要新建绕过 Gate 的 best 缓存。" },
+    { "id": "D5", "item": "冷启动把本机网络失败误报为「第三方来源被改」", "verdict": "already_done",
+      "evidence": ["source-registry-integrity.mjs / workspace-manager.mjs / agent-runtime.mjs 三处修复", "tests/source-registry-integrity-test.mjs exit 0"],
+      "recordedOriginal": ".local-c500-tests/cold-start-2026-09-21T10-19-18-043Z（修复前的原件，终态 source_root_modified / SOURCE_REPOSITORY_DIRTY「5919 个未提交变更」）",
+      "unverified": "修复后未再跑过真实冷启动。",
+      "consequence": "该原件应作为回归对照保留，不得删除。" },
+    { "id": "D6", "item": "F3 Materializer「暴露本地命令执行」——定性为断言口径陈旧，不是隔离越界，且已修",
+      "verdict": "already_done", "fixedAt": "b5ca09e",
+      "resolution": "该报错来自 e2e-local-c500-cold-start.mjs 的一条断言，它要求 boundary.enforcement === 'local-shell-disabled'。8e6d711 已把运行时实际写出的标签改名成更诚实的 'workspace-sandbox-and-workflow-diff'（shell 并未关掉，只是被沙箱限制写），断言没跟着改，此后每次运行都在此处失败。b5ca09e 更新了断言并删掉了「事件流里没有本地命令」这条本就不成立的断言。",
+      "boundaryNeverBreached": "真实边界是沙箱而非「没有 shell」：该 materializer 以 workspace-write 运行、boundary.roots 仅 ['workspace']、additionalDirectories 为空，且它确实会在沙箱内执行 python 校验产出。E2E 对这三项仍然断言（e2e-local-c500-cold-start.mjs:93-96,134-137）。",
+      "timelineProof": ["b5ca09e 2026-09-21 06:32:35Z，晚于出错的 materializer 运行 codex_materializer_MUAPJHFI_8856C556（03:50:41Z）", "b5ca09e 为 HEAD 的祖先", "codex-client.mjs:591 当前写出的值正是断言期望值"],
+      "recordedOriginal": ".local-c500-tests/cold-start-2026-09-21T03-46-06-862Z（该次 workflow 本身 PASS / adoption allowed / publication blocked，失败只在 E2E 自身断言）",
+      "correction": "r2 曾把本条列为 failures 中的 F3，并写成「真实越界或断言口径二选一、P1 必须先定性」。r3 定性的结果是后者，故从 failures 移入 alreadyDone。" },
+    { "id": "D7", "item": "F4 本地自定义 kernel 编译链缺口——归因错了，缺口实际不存在，已实测打通",
+      "verdict": "already_done", "fixedAt": "r4（2026-09-22，未产生提交；环境态修复）",
+      "resolution": "r1 把缺口归因为「triton 与 ninja 均未安装」，并据此写下 impact「§15.2 第 5 条的 NVIDIA-NATIVE-COVERAGE 在本机不可得」。r4 实测该归因与结论都不成立：装 ninja 只是必要条件之一，真因是本机中文区域设置与仓库非 ASCII 路径（%TEMP% 非 ASCII 使 nvcc 的 MSVC 引导失败；torch 按 cp936 写 build.ninja 而 ninja 按 UTF-8 读，使 include 路径到 cl.exe 时乱码），与 CUDA 无关。修复后 nvcc 12.4 + MSVC 14.44 + Windows SDK 10.0.26100.0 + ninja 1.13.2 完整可用。",
+      "verified": "元素级、归约、GEMM 三个家族的手写 CUDA kernel 全部编译、加载、在 RTX 3060 Laptop 上真执行，且对独立 torch 参考数值正确（归约族与 torch 的 double 和逐位相等）。一条命令复现：.gpu-venv/Scripts/python.exe .operator-studio-local/cuda-kernel-probe/native-coverage.py。",
+      "firstRunFalseNegative": "首次运行把归约族报成 incorrect（5.7e-06）。不是 kernel 的问题——探针把返回的 Python float 用 torch.tensor(...) 包回，默认 float32 在比较前就把值舍入了。单变量复核后改的还是比较口径，没有为通过而放宽容差。",
+      "boundary": "这是**能力证据**，不是 Mission 证据：不产生候选、不进入任何 Gate、不可发布、不含性能结论。G-TARGET 仍须在 Ascend/MUSA 上关闭 ABI 与自定义编译覆盖。Triton 仍然缺席。",
+      "recordedEvidence": ["docs/development/NVIDIA_NATIVE_COVERAGE.md", "scripts/run-g-local-core-batch.md 的「Local build environment」节", ".operator-studio-local/cuda-kernel-probe/（git-ignored）"],
+      "correction": "r1–r3 曾把本条列为 failures 中的 F4，其 observation/impact/unverified 三处均为错误或已失效的表述。r4 定性为「归因错误 + 缺口不存在」，故从 failures 移入 alreadyDone；environment.customKernelToolchain.verdict 同步由 gap 改为 available。" }
+  ],
+
+  "failures": [
+    { "id": "F1", "observation": "正式入口被硬钉在 MetaX 后端，无法切到真实 NVIDIA 后端",
+      "version": "ce563f3", "triggerEntry": "npm run tester:c500",
+      "impact": "正式入口只能给出 local-c500（C550）后端描述，而本机无 C550；真实后端目前只有 E2E driver 能到达。",
+      "layer": "产品入口", "evidence": ["launcher.cjs:41", "scripts/c500-test.sh:20", "README.md:312-313"],
+      "existingFix": null, "unverified": null, "planItem": "P1-1" },
+    { "id": "F2", "observation": "启动前检查结构性只认 C550：要求实机 C550 设备 + mx-smi + C550 软件栈 + C550 CUDA smoke；且其 Python 探测不走 resolvePythonExecutable，落到裸 python",
+      "version": "ce563f3", "triggerEntry": "tui.mjs:253 → assertProductionPreflight(await runDoctor())",
+      "impact": "即使解开 F1，正式入口在本机仍然启动失败（4 项硬失败）。E2E driver 能跑是因为它绕开了该预检。预检报告的 Python/CUDA 能力还与运行时实际使用的解释器不一致。",
+      "layer": "预检 / 产品入口",
+      "evidence": ["production-api.mjs:786-793 else 分支 5 条硬判据", "production-api.mjs:658,684,757 process.env.PYTHON || 'python'", "production-api.mjs:84-97 无环境变量时 id='real-c550'（即默认走该分支）", "对照 platform-runtime.mjs:25-43 与 local-server.mjs:182 都走 resolvePythonExecutable"],
+      "existingFix": null, "unverified": null, "planItem": "P1-1" },
+    { "id": "F5", "observation": "通用 Triton 提示泄漏 C550/MXMACA；未知语言 id 静默改写为 PyTorch",
+      "version": "ce563f3", "triggerEntry": "新 Mission 声明 implementation 后生成 candidate prompt",
+      "impact": "非 C550 目标被指示去用 C550/MXMACA 环境；未知语言被静默改写，Mission 声明的语言与实际强制不一致（本项目高发的「声明 vs 强制」缺陷类）。",
+      "layer": "语言解析", "evidence": ["operator-language.mjs:19", "operator-language.mjs:45-50", "tests/operator-language-test.mjs:15"],
+      "existingFix": null,
+      "resolvedByR3": "已判定为**潜在缺陷**，不是已经发生的错误改写。理由：实现语言与设备目标是两条独立轴。设备目标记在 hardware/testMatrix.environments（'gpu-iluvatar-mainstream'、'昇腾 Ascend runner'、'Iluvatar MR-V100'），而 implementation 记的是写代码用的语言。mission-spec.mjs:39-50 的 languageAliases 只接受 python/pytorch/pytorch-python/triton/cuda/cuda-cpp/cuda-cpp-extension/mxmaca-cpp-extension，**根本没有 Iluvatar/Ascend/MUSA 词条**，未知值会在该处直接 400（GENERIC_MISSION_LANGUAGE_UNSUPPORTED），所以那些 Mission 的 pytorch-python 只能是请求方真的选了 Python/PyTorch。全仓 60+ 个持久化 Mission 的 implementation.id 无一例外都是 pytorch-python，没有任何一条 triton/cuda/mxmaca 记录，也没有任何一条由非适配器值改写而来的痕迹。故 F5 的两项缺陷（triton 提示泄漏 C550/MXMACA、store 层未知 id 静默落回）都只是**潜在**的，尚未在本机状态中发生过。",
+      "rewriteHazard": "真正未被验证的口子只剩一处：mission-spec 这条入口是严格的，但 mission-project-state.mjs:714 的 store 级 create 直接调 normalizeOperatorLanguage(input.implementation)，对未知 id 静默落回 adapters[0]。凡不经 mission-spec 而直接调 store 的调用方都拿不到那条 400。这是收紧点，不是已发生的改写。",
+      "strictParsingRisk": "跨 60+ 个本机持久化 Mission 逐个枚举 implementation 字段后，取值为 18 个归一化适配器对象（全为 pytorch-python）+ 1 个原始字符串，而那唯一一个原始字符串位于 **missions[3].upstream.implementation**——那是「上游参考实现自称用了什么」的记录字段，与 Mission 自身的 implementation 不是同一个字段，不构成改写证据。**没有任何一处** Mission.implementation 是被写进去的任意字符串。（r2 曾据此字段声称「导入路径会写入任意字符串」，r3 更正：证据字段认错了。）尽管如此，严格解析仍应放在**导入/创建**处，**投影层**保留容忍——理由是 store 级 create 目前没有校验，而不是因为已经观察到脏值。",
+      "planItem": "P1-2" },
+    { "id": "F6", "observation": "冻结语言合同把 run.py 列为 requiredChangedFiles，wrapper 每轮被迫无意义修改",
+      "version": "ce563f3", "triggerEntry": "使用内置 Profile 的 Mission 每轮候选准入",
+      "impact": "只改 kernel 文件的合法候选被判缺 run.py 改动；反过来迫使 Agent 对稳定桥接文件做无意义变更。",
+      "layer": "语言合同",
+      "evidence": ["fixed-operator-profiles.mjs:127,197 requiredChangedFiles:['run.py'] 且 requiredChangedAny:[kernel]", "operator-language.mjs:70-72 机制已存在（contract 可覆盖），缺的是新 Mission 的正确取值"],
+      "existingFix": null, "unverified": null,
+      "scopeGuard": "内置 C550 Profile 的合同是既有冻结契约，不放宽；调整只作用于新/通用 Mission。",
+      "planItem": "P1-6" },
+    { "id": "F7", "observation": "生产准备函数写死 language:'python' 与 environmentId:'local-shared-gpu'",
+      "version": "ce563f3", "triggerEntry": "任何执行包组装",
+      "impact": "准备层与 adapter 身份脱钩：目标语言/环境无法由适配器提供，新后端要改通用路径。",
+      "layer": "适配接缝", "evidence": ["benchmark-package-preparation-service.mjs:19"],
+      "existingFix": null, "unverified": null, "planItem": "P4-1/P4-2" },
+    { "id": "F8", "observation": "来源克隆超时的 3 次重试预算从不生效",
+      "version": "ce563f3", "triggerEntry": "acquire 阶段克隆来源，单次 180s 上限被杀",
+      "impact": "网络慢时一次超时即整轮采集失败（2026-09-21T10-19-18 那次即为可观测后果）。",
+      "layer": "研究获取",
+      "evidence": ["agent-runtime.mjs annotateCloneFailure（超时被判定为非 transient）", "SOURCE_CLONE_TIMEOUT_MS=180_000 / SOURCE_CLONE_MAX_ATTEMPTS=3"],
+      "existingFix": "2026-09-21 只修了失败原因的可读性，未放开重试。",
+      "unverified": "放开重试的实际收益未测。",
+      "decisionBasis": "单次 180s，放开即三倍墙钟，属成本决定。本批不动，等用户点头。",
+      "planItem": "P0 §12 成本约束" }
+  ],
+
+  "observabilityGaps": [
+    {
+      "gap": "终态原因**是**可机读的；真正缺的是「异常终止时终态没被记账」",
+      "correction": "r2 写「7 次冷启动状态里 loopStatus / loopStatusReason 字段不存在，终态只能从散文反推」——**该结论已被逐文件核对推翻**。字段存在、且取值具体：11-11-33 与 11-28-55 为 needs_human/baseline_materializer_failed；17-55-32 为 needs_human/round_budget；03-46-06 为 completed/mission_completed；10-19-18 为 needs_human/source_root_modified。并且它确实流到了界面与导出（tui-state.mjs:456 的 ACTION REQUIRED 横幅、tui-state.mjs:529、workflow-summary.mjs:320、src/App.jsx:869 的人话映射、Dashboard.mjs:49）。",
+      "realGap": "真正成立的只有两条：① **两次以 BLOCKED 收尾的运行（11-40-48、01-39-48）其 loopStatus 停在 'running'、loopStatusReason 为 null**，即终态未被记账，此处才需要读散文反推；② workflowFailure 在全部 7 次中都为 null、failureRecords 全部为 []，所以「为什么失败」只有原因码，没有结构化记录（哪一轮、哪个候选、哪次运行、哪件证据）。",
+      "causeOfRealGap": "①的模式与已知缺陷类一致：异常在记账之前抛出，于是每 tick 重来且终态永不写入（见 experience/记忆中的「散文塞进有上界的契约」）。01-39-48 那次正是该形态（EXPERIENCE_INVALID 400 刷屏），已由 D2/5fbf644 修。11-40-48 那次（Baseline materializer 结果校验失败）**归因仍未查**。",
+      "workflowKernelShape": "keys 恒为 {schemaVersion, recoveryAttempts, status, effect, violationFingerprint, violations, reconciledAt}；status 取值 ready/active/completed。该部分 r2 记录属实。",
+      "consequence": "P1 要补的观测前提比 r2 描述的小得多：不是「加终态字段」，而是「保证异常路径也把终态写进去」+「给失败补结构化记录」。"
+    }
+  ],
+
+  "coldStartRunHistory": [
+    { "runDir": "cold-start-2026-09-21T10-19-18-043Z", "result": "BLOCKED (tasks 0)", "stage": "diagnosis",
+      "terminal": "source_root_modified / SOURCE_REPOSITORY_DIRTY「5919 个未提交变更」",
+      "attribution": "本机代理拖垮 clone 后被误报为上游来源被改（D5 已修）。原件保留作回归对照。" },
+    { "runDir": "cold-start-2026-09-21T03-46-06-862Z", "result": "PASS（adoption allowed / publication blocked），tasks 4", "stage": "published",
+      "terminal": "publication.execution_not_live；harness 自身 error = codex_materializer 暴露本地命令执行",
+      "attribution": "该 harness 报错已定性为断言口径陈旧并已修（见 alreadyDone[D6]），不是隔离越界；workflow 本身的终态 publication blocked 是正确行为（该次执行被正确判为 simulation 且 liveHardware=false）。" },
+    { "runDir": "cold-start-2026-09-21T01-39-48-435Z", "result": "BLOCKED", "stage": "validation",
+      "terminal": "EXPERIENCE_INVALID 400「advisory evidence must be a bounded nonempty string」反复刷屏",
+      "attribution": "D2 已修（5fbf644）。属修复前原件。" },
+    { "runDir": "cold-start-2026-09-20T17-55-32-587Z", "result": "BLOCKED (tasks 1)", "stage": "candidate",
+      "terminal": "round_budget；baseline 100 us 已跑通，patchApplied=false",
+      "attribution": "D1 已修（33506cc）。属修复前原件。" },
+    { "runDir": "cold-start-2026-09-20T11-40-48-778Z", "result": "BLOCKED (tasks 0)", "stage": "diagnosis",
+      "terminal": "Baseline materializer 结果校验失败", "attribution": "unknown，未深查。" }
+  ],
+
+  "evidenceTiers": {
+    "oldStudy": {
+      "what": "R8 三条件经验研究（九 slot 全过）与旧 N20 批次",
+      "status": "已完成，本批不重跑",
+      "usableFor": "只能作历史参照；不得当作当前生产版本的真实收益证据。"
+    },
+    "softwareTests": {
+      "what": "package.json 中全部 test:* 脚本",
+      "status": "181 项全部 exit 0；0 失败；1 项（test:opencode）标记 SKIPPED-UNSAFE 未运行，其状态 unknown。",
+      "limit": "证明契约行为，不证明真实模型或 GPU 收益。"
+    },
+    "realGpuAndModel": {
+      "what": "真实模型 + 真实 GPU 的执行证据",
+      "status": "**存在且为绿，但来自驱动而非正式入口。**",
+      "detail": [
+        ".operator-studio-local/gpu-smoke-a.log（2026-09-21 04:12）：npm run e2e:shared-gpu-agent-iteration，EXIT=0；observedTarget device=NVIDIA GeForce RTX 3060 Laptop GPU / driver 551.78 / architecture sm86 / backend local-shared-gpu；26 处 liveHardware:true。",
+        ".tmp-real-agent/shared-gpu-*/summary.json 共 38 次；最近 8 次全部 status:'passed'、outcome:'full_success'、runtime claude-code、publishable:false；最新一次带 cliVersion 2.1.278 与 model:'deepseek-v4-flash'（modelSource:'observed'）。"
+      ],
+      "limit": "publishable 一律为 false（共享 GPU 开发证据，不可正式发布）。且全部经 E2E driver 产出，**没有任何一次是经正式入口产出的**。",
+      "consequence": "G-LOCAL-CORE 的「通过正式 UI/API/Runtime 路径启动」这一条仍未满足；但「本机能否真实跑通 GPU+模型」已被证明可行，缺口在入口而不在能力。"
+    },
+    "operationDiagnostics": {
+      "what": "e2e:* 脚本当前状态",
+      "status": "本批未运行（会启动真实 agent/model）。上一次已知的 e2e:shared-gpu-agent-iteration 结果为绿（见上）。"
+    }
+  },
+
+  "regressionCommands": {
+    "releaseGate": "npm run verify:local-c500-release (153 checks)",
+    "robustness": "npm run verify:non-hardware-robustness (44 checks)",
+    "note": "两者均超过 9 分钟；robustness 超过单次命令 600s 上限，须后台运行。不得用自己的 SIGTERM 去截断它——上一次这样做过产生伪失败（test:journal），独立重跑为通过。",
+    "unitLayerBaseline": "package.json 共 182 项 test:* 脚本，逐项以其自身命令运行：181 exit 0，0 非零退出，1 项（test:opencode，会起 HTTP 服务）按 SKIPPED-UNSAFE 未运行。**软件层当前无基线失败。**",
+    "anchorsRunThisBatch": [
+      "tests/source-registry-integrity-test.mjs → exit 0",
+      "tests/research-policy-test.mjs → exit 0",
+      "tests/operator-language-test.mjs → exit 0",
+      "tests/muxi-device-test.mjs → exit 0",
+      "tests/platform-runtime-test.mjs → exit 0",
+      "tests/local-c500-launch-mode-test.mjs → exit 0",
+      "tests/autopilot-dispatch-test.mjs → exit 0",
+      "tests/autopilot-strict-source-service-test.mjs → exit 0",
+      "tests/codex-home-isolation-test.mjs → ok"
+    ],
+    "openQuestion": "test:opencode 是否通过 unknown（本批按约定未运行）。"
+  },
+
+  "localStateObservations": [
+    {
+      "observation": "本机状态中已存在非 NVIDIA 目标 Mission",
+      "detail": ".operator-studio-local/data/mock-db.json 的 9 个 Mission 中，hardware 含 '昇腾 Ascend runner'、'Iluvatar MR-V100'、'gpu-iluvatar-mainstream'；implementation 全部为 pytorch-python。",
+      "relevance": "与计划的目标机方向直接相关，也是 F5 的判定素材。属本机开发状态，不是发布产物。"
+    },
+    {
+      "observation": "已存在可用 CUDA 的仓内 venv",
+      "detail": ".gpu-venv 已存在且被 .gitignore 忽略；platform-runtime 默认落在它上面。"
+    }
+  ],
+
+  "quotaAndMatrix": {
+    "frozenFor": "P0–P6 批次（2026-09-21 扩容）",
+    "authorization": "2026-09-21 用户明确授权：完成剩余实现计划，不用担额度与 GPU 调用，「现在资源很充足」。原 P0–P2 上限（6 次模型调用 / 1 段独占 GPU）作废；实际调用与设备占用仍逐次记账（§15.4），只是不再按批冻结上限。",
+    "modelCalls": {
+      "upperBound": "按任务实际需要，逐次记账",
+      "breakdown": "以 G-LOCAL 矩阵为准：12 个非预置 Mission / 6 家族 × 2 规格，每任务最多 3 次有内容差异的候选尝试（§15.2.1）",
+      "provider": "claude-code（默认）；仅当需覆盖 codex 路径时改为 codex-cli",
+      "needsUserSignOff": false,
+      "why": "START_HERE 要求：本批若需真实消耗，在首次消耗前一次性列出确切调用/设备批次与上限供用户决定。"
+    },
+    "device": {
+      "upperBound": "1 个独占会话（本机 RTX 3060 Laptop 6GB）",
+      "cloudGpu": "none",
+      "serialization": "沿用既有串行测试队列，不并行占卡。",
+      "protection": "不自动锁频、不重置显示 GPU、不终止用户其它任务；未知指标保持 unknown（§9.3）。"
+    },
+    "softwareTests": "不限次数（无成本），但同一冻结输入只跑一次，不重复扩大测试。",
+    "forbidden": [
+      "改 Oracle / 容差 / 困难 case / 测量口径来过验收",
+      "把 screening PASS 记为 full PASS",
+      "把 NPU/MUSA 测量标为 NVIDIA 或反之",
+      "以模型声明代替真实 Diff / 测试 / 释放回执",
+      "借新功能绕过 journal、状态锁、预算与资源释放",
+      "新建第二个 workflow / 调度器 / 证据仓"
+    ]
+  }
+}

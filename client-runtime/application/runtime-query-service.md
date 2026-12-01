@@ -25,3 +25,9 @@ npm run test:runtime-query-service
 npm run test:module-boundary
 npm run test:smoke
 ```
+
+`buildPreflight(mission,{candidateGenerationOnly:true})` is an internal preparation
+option used only after application admission proves prior terminal collection. It
+omits test-backend readiness while keeping workspace/source/Agent checks. Public
+`preflight(missionId)` never forwards this option, so ordinary initial/run and
+public readiness contracts remain unchanged.

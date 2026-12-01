@@ -51,6 +51,14 @@ or callable make_inputs. Every required category must occur. Benchmark providers
 return the exact required profile set, with primary first and no duplicates,
 omissions or extras. Factories are materialized once; records are never repeated
 or synthesized to satisfy counts.
+When benchmark.shapes is present, each listed profile input must have exactly
+the declared inputShapes. Finite built-in bool/int/float scalars have rank zero
+and shape []; tensor .shape and rectangular list/tuple retain their actual rank.
+None, strings, dictionaries and unknown objects are not numeric rank-zero inputs;
+containers are never flattened or treated as scalars. Non-finite values remain
+rejected. A missing, unknown or mismatching shape fails before candidate loading
+with OPERATOR_BENCHMARK_SHAPE_MISMATCH,
+role=oracle, as tools/local-c500-runner.py does.
 
 ## Value and measurement semantics
 
@@ -59,8 +67,11 @@ and dict recursively. Cycles, custom objects, ndarray/tensor values and
 non-finite numbers are rejected; no optional library is imported or installed.
 Types must match exactly, including list/tuple, bool/int and int/float.
 Integer/discrete values compare exactly; floats use math.isclose with the
-declared tolerances. Tensor dtypeTolerance/requireCosDiffBelow are explicitly
-unsupported, never silently discarded.
+declared tolerances. Tensor dtypeTolerance/requireCosDiffBelow are validated
+(malformed entries or a non-positive/non-finite cosine bound fail
+`CPU_TEST_SPEC_INVALID`), never silently discarded; a `float64` dtypeTolerance
+entry replaces the general atol/rtol for Python floats, other dtypes do not
+apply to built-in values.
 
 Oracle and candidate receive separate deep copies. Typed snapshots detect input
 mutation; outputs must be finite and structurally correct. All declared
@@ -98,6 +109,14 @@ and cancellation classification belongs to the caller.
 Environment retains candidateDigest and adds actual candidateRunPyDigest,
 oracleRunPyDigest and taskContentDigest (SHA-256 of executed files/task bytes).
 These observations do not replace the caller's package validation receipt.
+Before loading either oracle or candidate, the runner reads task.json once and
+exclusively creates execution-input-task.json with exactly those bytes. Both
+files must be regular single-link files; symlink input and pre-existing snapshot
+paths are rejected. The snapshot is not overwritten on retries. taskContentDigest
+hashes that original read, not a later mutable task.json. Results explicitly keep
+publishable=false. The existing local adapter may independently revalidate these
+original artifacts as cpu-development feedback; the runner cannot self-authorize
+trust, hardware evidence or publication.
 Profiler/tracer remain unavailable and simulated=true with empty metrics/events;
 benchmark latency is not fabricated into profiler evidence.
 
@@ -113,3 +132,15 @@ the test interpreter. Tests use real bounded CPU subprocesses, isolated temporar
 directories and finally cleanup. No Agent, GPU, profiler or tracer executes.
 The legacy CPU E2E fixtures must provide complete matching specs and explicit
 oracle transport. Real-Agent E2E remains an opt-in manual test.
+
+## Retained single-batch evidence
+
+Every successful benchmark row retains `measurementEvidence` under
+`operator-studio.measurement-evidence/v1`: `method=single-batch`, `tolerance=null`,
+`maxSettlements=1`, the actual batch summary in `settlements`, and 1-based
+`scoredSettlement=1`. `withinRunAgreement=null` and `crossRunComparability=unknown`
+prevent claiming repetition or independent-run stability from one batch. Its
+`timing` identifies the CPU perf counter and invocation-count sample/warmup units.
+No additional invocation, baseline timing, raw sample archive or Gate rule is
+introduced; correctness, score, frozen counts and nonpublishable provenance stay
+unchanged. Historical records are not backfilled.

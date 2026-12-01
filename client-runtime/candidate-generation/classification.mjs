@@ -1,8 +1,8 @@
 // 候选生成结果的分类契约。
 //
 // `candidates: []` 只是结果表现，不是根因标签。本模块把「原始 Agent 结果 + 工作区
-// 快照」逐层重放成七个稳定的根因码，外加两个正交标记：已验证候选，以及因准入检查
-// 未执行而 fail-closed 丢弃的候选。
+// 快照」逐层重放成七个稳定的根因码，外加三个非空结果标记：已验证候选、观测所得候选，
+// 以及因准入检查未执行而 fail-closed 丢弃的候选。
 //
 // 纯模块：不读写文件、不调用 Provider、不 import 任何 Node 内置模块，也不依赖
 // 传输层或状态实现。它只消费调用方已经取得的观测值，因此可以在任何层安全复用。
@@ -25,6 +25,11 @@ export const CANDIDATE_OUTCOME = Object.freeze({
   TASK_CONTRACT_UNMET: 'task_contract_unmet',
   // 非空结果：候选通过工作区 Git Diff 准入。
   CANDIDATE_VERIFIED: 'candidate_verified',
+  // 非空结果：Agent 没有声明候选，但工作区存在真实 Diff，候选由观测所得并已准入。
+  // 与 workspace_capture_gap 方向相反，两者绝不能共用标签：capture_gap 说的是「声明了
+  // 候选却看不见 Diff」（声明 ⊃ 观测），这里说的是「有 Diff 却没有声明」（观测 ⊃ 声明）。
+  // 工具失败不属于本码：它由 generationPath 的 editToolStatus 承载，准入仍然通过。
+  WORKSPACE_OBSERVED_CANDIDATE: 'workspace_observed_candidate',
   // Fail-closed：Provider 未正常终结，声明的候选未经准入校验，全部丢弃。
   CANDIDATE_INSPECTION_SKIPPED: 'candidate_inspection_skipped',
 });
@@ -139,7 +144,9 @@ export function describeGenerationPath({
  *   6. 否则（正常结束，确实没有候选）   → 行 2 no_candidate_generated
  *
  * 行 5 workspace_capture_gap 不由本函数产出：它描述的是「声明了候选、也有真实
- * diff，但工作区捕获看不见」，由 inspectCandidateDiff 的 Diff 分支承载。
+ * diff，但工作区捕获看不见」，由 inspectCandidateDiff 的声明分支（无 Diff / 文件
+ * 不一致）承载。方向相反的另一态——「没有声明、却有真实 Diff」——不是根因码，
+ * 而是 inspectCandidateDiff 的观测分支产出的 workspace_observed_candidate。
  */
 export function classifyEmptyCandidateOutcome({
   providerFinishedNormally = false,

@@ -8,6 +8,44 @@ import path from 'node:path';
 import { PassThrough } from 'node:stream';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { promptExistingRuntime } from '../tools/local-c500-tester/existing-runtime-prompt.mjs';
+import { recordedRuntimeProcessMayBeLive } from '../tools/local-c500-tester/production-api.mjs';
+
+// These injected CPU observations never signal a process, alter a pointer or
+// grant device/Agent release. The production bootstrap calls the same guard.
+{
+  const pid = 394, pointer = '/cpu-fixture/operator-studio.pid', bootMs = 1_790_000_000_000;
+  const ports = { platform: 'linux', now: () => bootMs + 10_000, probeProcess: () => true,
+    readMetadata: () => ({ mtimeMs: bootMs + 1000 }),
+    readText: name => name === pointer ? `${pid}\n` : name === '/proc/stat' ? `cpu 1 2 3\nbtime ${bootMs / 1000}\n`
+      : `${pid} (name (with) parentheses) S 1 ${pid} ${pid} 0\n` };
+  const observe = override => recordedRuntimeProcessMayBeLive(pointer, pid, { ...ports, ...override });
+  assert.equal(observe({}), true, 'a live current-boot recorded PID remains occupied');
+  assert.equal(observe({ readMetadata: () => ({ mtimeMs: bootMs - 1 }) }), false,
+    'an earlier-boot pointer cannot identify a new-boot process reusing the same PID');
+  for (const mtimeMs of [bootMs, bootMs + 10_001, NaN, Infinity]) assert.equal(observe({ readMetadata: () => ({ mtimeMs }) }), true);
+  assert.equal(observe({ now: () => bootMs - 1, readMetadata: () => ({ mtimeMs: bootMs - 1000 }) }), true,
+    'a future boot time is not trustworthy old-pointer proof');
+  assert.equal(observe({ readText: name => name === pointer ? `${pid}\n` : name === '/proc/stat' ? `btime ${bootMs / 1000}\n` : `${pid} (worker) Z 1 ${pid} ${pid}` }), false);
+  assert.equal(observe({ readText: name => name === pointer ? `${pid}\n` : name === '/proc/stat' ? `btime ${bootMs / 1000}\n` : '999 (other pid) Z 1' }), true);
+  assert.equal(observe({ readText: name => name === pointer ? '123\n' : ports.readText(name) }), true,
+    'a replacement pointer cannot borrow observations of the originally recorded PID');
+  for (const override of [{ readMetadata: () => { throw new Error('stat unavailable'); } },
+    { readText: () => { throw new Error('pointer unavailable'); } },
+    { readText: name => { if (name === '/proc/stat') throw new Error('boot unavailable'); return ports.readText(name); } },
+    { readText: name => { if (name === `/proc/${pid}/stat`) throw new Error('process row unavailable'); return ports.readText(name); } },
+    { readText: name => name === '/proc/stat' ? 'invalid boot row' : ports.readText(name) },
+    { readText: name => name === `/proc/${pid}/stat` ? 'invalid process row' : ports.readText(name) }])
+    assert.equal(observe(override), true, 'unreadable or malformed evidence cannot retire a live/unknown pointer');
+  const fails = code => () => { throw Object.assign(new Error(code), { code }); };
+  assert.equal(observe({ probeProcess: fails('ESRCH') }), false);
+  for (const code of ['EPERM', 'EIO']) assert.equal(observe({ probeProcess: fails(code) }), true);
+  const windows = { platform: 'win32', readText: () => { throw new Error('must not read Linux metadata'); },
+    readMetadata: () => { throw new Error('must not read Linux metadata'); } };
+  assert.equal(observe(windows), true);
+  assert.equal(observe({ ...windows, probeProcess: fails('EPERM') }), true);
+  for (const code of ['ESRCH', 'EINVAL']) assert.equal(observe({ ...windows, probeProcess: fails(code) }), false);
+  console.log('[local-c500-existing-runtime] recorded PID boot/state guard CPU observations passed; no process signals or release claims');
+}
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const home = await mkdtemp(path.join(os.tmpdir(), 'local-c500-existing-runtime-'));
@@ -51,7 +89,9 @@ const isAlive = (pid) => {
   try { process.kill(pid, 0); return true; } catch (error) { return error.code === 'EPERM'; }
 };
 const waitForExit = async (child, timeoutMs = 10000) => {
-  if (child.exitCode != null) return { code: child.exitCode, signal: child.signalCode };
+  // POSIX signal exits keep exitCode null. The exit event can already have
+  // fired while the replacement Runtime was starting.
+  if (child.exitCode != null || child.signalCode != null) return { code: child.exitCode, signal: child.signalCode };
   return new Promise((resolve, reject) => {
     const timer = setTimeout(() => reject(new Error(`process ${child.pid} did not exit`)), timeoutMs);
     child.once('exit', (code, signal) => {
@@ -177,7 +217,9 @@ try {
   assert.equal(replaced.exit.code, 0, replaced.stderr);
   assert.notEqual(replaced.result?.pid, original.__bridge.pid);
   assert.equal(replaced.result?.ownerPid, replaced.childPid);
-  await waitForExit(owner);
+  const ownerExit = await waitForExit(owner);
+  assert.ok(ownerExit.code != null || ownerExit.signal != null);
+  assert.equal(isAlive(owner.pid), false);
   await waitForHealth((value) => value == null);
 
   console.log('[local-c500-existing-runtime] cancel, reuse, and replace ownership paths passed');

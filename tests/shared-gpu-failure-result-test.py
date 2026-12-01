@@ -120,6 +120,13 @@ class FakeTensor:
         self._values = [float(value) for value in values]
         self.dtype = dtype
         self.shape = (len(self._values),)
+        # These existing fixtures model execution on the selected GPU. CPU
+        # factory/migration and wrong-device negatives have a dedicated suite.
+        self.device = types.SimpleNamespace(type="cuda", index=0)
+        self.layout = "strided"
+
+    def stride(self):
+        return (1,)
 
     def tolist(self):
         return list(self._values)
@@ -129,6 +136,9 @@ class FakeTensor:
 
     def float(self):
         return FakeTensor(self._values)
+
+    def double(self):
+        return FakeTensor(self._values, dtype="torch.float64")
 
     def flatten(self):
         return FakeTensor(self._values)
@@ -153,6 +163,9 @@ class FakeTensor:
     def __sub__(self, other):
         return FakeTensor([left - right for left, right in zip(self._values, other._values)])
 
+    def __truediv__(self, scalar):
+        return FakeTensor([value / scalar for value in self._values])
+
 
 def _fake_sqrt(tensor):
     return FakeTensor([math.sqrt(value) for value in tensor.tolist()])
@@ -168,7 +181,7 @@ def _fake_cosine_similarity(left, right, dim=0, eps=1e-8):
     dot = sum(a * b for a, b in zip(left_values, right_values))
     left_norm = math.sqrt(sum(a * a for a in left_values))
     right_norm = math.sqrt(sum(b * b for b in right_values))
-    cosine = 0.0 if left_norm == 0.0 or right_norm == 0.0 else dot / (left_norm * right_norm)
+    cosine = dot / (max(left_norm, eps) * max(right_norm, eps))
     return FakeTensor([cosine])
 
 
@@ -203,6 +216,8 @@ def _build_torch_double():
     module.__version__ = "2.6.0-test-double"
     module.version = types.SimpleNamespace(cuda="12.4")
     module.Tensor = FakeTensor
+    module.strided = "strided"
+    module.device = lambda kind, index=None: types.SimpleNamespace(type=kind, index=index)
     module.uint8 = "uint8"
     module.sqrt = _fake_sqrt
     module.mean = _fake_mean
@@ -235,8 +250,17 @@ def fake_base_probe(torch_double, device):
     }
 
 
-def fake_base_benchmark(module, torch_double, inputs, warmup, repeats):
-    return {"p50Us": 100.0, "p95Us": 120.0, "minUs": 80.0, "maxUs": 130.0, "warmup": warmup, "samples": repeats}
+def fake_base_benchmark(module, torch_double, inputs, warmup, repeats, *,
+                        settle_tolerance=None, max_settlements=None):
+    """Double for the real `_benchmark_one`, signature included.
+
+    Replacing this function replaces the settling loop with it, so it reports the
+    contract's `settled`/`settlements` itself rather than leaving them absent — the
+    Accept Gate reads them, and a double that omits them would model a record from
+    before the settling rule existed.
+    """
+    return {"p50Us": 100.0, "p95Us": 120.0, "minUs": 80.0, "maxUs": 130.0,
+            "warmup": warmup, "samples": repeats, "settled": True, "settlements": 1}
 
 
 def exploding_benchmark(*args, **kwargs):
@@ -992,7 +1016,22 @@ def case_shared_atomic_writes_and_preservation():
         expect_execution_package(result, "atomic shared failure")
 
 
+def case_zero_and_tiny_numeric_outputs():
+    base = load_module('base_numeric_regression', BASE_RUNNER_PATH)
+    for values in ([0., 0.], [1e-12, -2e-12], [1e-35, -2e-35]):
+        actual, expected = FakeTensor(values), FakeTensor(values)
+        base._assert_output_close(TORCH_DOUBLE, actual, expected, 1e-3, 1e-3, {}, 1e-5)
+    for values in ([0., 1e-12], [0., 0.]):
+        try:
+            base._assert_output_close(TORCH_DOUBLE, FakeTensor([1e-12, 0.]), FakeTensor(values), 1e-3, 1e-3, {}, 1e-5)
+        except AssertionError:
+            pass
+        else:
+            raise AssertionError('absolute tolerance cannot hide a different direction or one zero vector')
+
+
 CASES = [
+    ("zero-and-tiny-numeric-outputs", case_zero_and_tiny_numeric_outputs),
     ("frozen-contract-sha256", case_frozen_contract_identity),
     ("base-success-requested-counts", case_base_success_requested_counts),
     ("base-first-case-mismatch", case_base_first_case_mismatch),

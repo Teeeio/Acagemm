@@ -1,6 +1,6 @@
-import { assertResourcesReleased } from '../cancellation-contract.mjs';
+import { assertResourcesReleased, assertMissionExecutionNotRetired } from '../cancellation-contract.mjs';
 
-export const createRuntimeStateService = ({ loadState, persistState, resumeMissionState, normalizeMissionBudgetMs } = {}) => {
+export const createRuntimeStateService = ({ loadState, persistState, resumeMissionState, normalizeMissionBudgetMs, assertTargetReady = async () => {} } = {}) => {
   if (typeof loadState !== 'function' || typeof persistState !== 'function' || typeof resumeMissionState !== 'function' || typeof normalizeMissionBudgetMs !== 'function') {
     throw new TypeError('Runtime state service requires state, resume, and budget dependencies.');
   }
@@ -21,9 +21,18 @@ export const createRuntimeStateService = ({ loadState, persistState, resumeMissi
   };
   const patch = async (body = {}) => {
     const state = await loadState();
+    if (body.missionPaused === false || hasBudgetInput(body) || Object.hasOwn(body, 'workspace') || Object.hasOwn(body, 'testMatrix'))
+      assertMissionExecutionNotRetired(state);
+    const mission = state.missions?.find((item) => item.id === state.activeMissionId);
+    const frozenGeneration = Boolean(state.iterationStats?.pendingValidation)
+      || (mission?.executionMode === 'generate-only' && Boolean(state.agent?.runId || state.runHistory?.length));
+    if (frozenGeneration && (hasBudgetInput(body) || Object.hasOwn(body, 'testMatrix') || Object.hasOwn(body, 'workspace') || body.missionPaused === false)) {
+      return { statusCode: 409, payload: { error: '仅生成任务已启动，原测试合同和预算不可修改；已冻结候选可导出，重新接入测试尚未开放。', code: 'GENERATION_ONLY_CONTRACT_FROZEN' } };
+    }
     if (body.testMatrix && (!Array.isArray(body.testMatrix.environments) || !body.testMatrix.environments.length || !Array.isArray(body.testMatrix.stages) || !body.testMatrix.stages.length)) {
       return { statusCode: 400, payload: { error: '测试矩阵至少需要一个环境和一个验证阶段。' } };
     }
+    if (body.missionPaused === false) await assertTargetReady({ state, mission });
     if (hasBudgetInput(body)) {
       const budget = validateBudget(body);
       if (!budget.ok) return { statusCode: 400, payload: { error: 'missionBudgetMs 必须是正数毫秒；传 null、空值或 0 表示不启用时间限制。', code: 'INVALID_MISSION_BUDGET' } };
@@ -31,7 +40,14 @@ export const createRuntimeStateService = ({ loadState, persistState, resumeMissi
       if (!budget.value) state.missionBudgetStartedAt = null;
     }
     for (const key of ['testMatrix', 'workspace', 'unreadCount']) if (Object.hasOwn(body, key)) state[key] = body[key];
-    if (body.missionPaused === true) state.missionPaused = true;
+    if (body.missionPaused === true) {
+      state.missionPaused = true;
+      const preparation = state.baseline?.materializer?.preparation;
+      if (preparation?.continuation?.status === 'pending') {
+        preparation.continuation = { status: 'cancelled', reason: 'explicit_pause' };
+        if (mission) mission.baseline = structuredClone(state.baseline);
+      }
+    }
     if (body.missionPaused === false) {
       assertResourcesReleased(state);
       resumeMissionState(state, { source: 'local-c500-tui' });

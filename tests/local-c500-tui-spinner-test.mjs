@@ -51,7 +51,7 @@ await exitPromise;
 
 const observedFrames = WORKFLOW_SPINNER_FRAMES.filter((frame) => rendered.includes(frame));
 assert.ok(observedFrames.length >= 2, `expected rotating frames, observed: ${observedFrames.join(', ')}`);
-assert.match(rendered, /FLOW ACTIVE/);
+assert.match(rendered, /流程运行中/);
 const animationWrites = writes.slice(1).filter((write) => WORKFLOW_SPINNER_FRAMES.some((frame) => write.includes(frame)));
 assert.ok(animationWrites.length >= 2);
 assert.equal(animationWrites.some((write) => write.includes('\u001b[2J')), false, 'spinner repaint must not clear the terminal');
@@ -77,6 +77,6 @@ const pausedExitPromise = pausedInstance.waitUntilExit();
 pausedInstance.unmount();
 await pausedExitPromise;
 assert.equal(WORKFLOW_SPINNER_FRAMES.some((frame) => pausedRendered.includes(frame)), false);
-assert.match(pausedRendered, /PAUSED/);
+assert.match(pausedRendered, /已暂停/);
 
 console.log(`[local-c500-tui-spinner] observed ${observedFrames.length} rotating frames and static pause state`);

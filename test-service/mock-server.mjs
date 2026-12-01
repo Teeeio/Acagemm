@@ -66,7 +66,31 @@ const buildResult = (task) => {
     unit: task.metric?.includes('throughput') ? 'items/s' : 'us',
     samples: Number(task.matrix.repeats || 200),
     warmup: Number(task.matrix.warmup || 50),
-    correctness: { passed: true, total: Number(task.matrix.correctnessCases || 24) },
+    correctness: (() => {
+      // The Accept Gate's pass path requires the coverage manifest, not just
+      // `passed` + `total`: a run that aborts after the first failing case still
+      // reports `total: 24`, so `total` alone cannot prove every case ran. This
+      // double does run a complete scripted suite, so it declares a complete
+      // manifest — the same shape `tools/local-c500-runner.py` writes for a real run.
+      const total = Number(task.matrix.correctnessCases || 24);
+      return {
+        passed: true,
+        total,
+        executedCases: total,
+        passedCases: total,
+        coverage: {
+          schemaVersion: 'operator-studio.correctness-coverage/v1',
+          requiredCases: total,
+          plannedCases: total,
+          executedCases: total,
+          passedCases: total,
+          skippedCases: 0,
+          skippedReason: null,
+          prefix: { size: 0, source: 'none', names: [], passed: null },
+          complete: true,
+        },
+      };
+    })(),
   }));
   const traceEvents = [
     { name: 'plan_lookup', category: 'runtime', startUs: 0, durationUs: 8.4 },

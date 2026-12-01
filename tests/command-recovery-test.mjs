@@ -107,22 +107,52 @@ try {
   // only a fresh journal instance should enter conservative recovery.
   const concurrent = harness('concurrent-inspection');
   let releaseSlowPrepare;
+  let markSlowPrepareEntered;
+  const slowPrepareEntered = new Promise((resolve) => { markSlowPrepareEntered = resolve; });
   const slowRegistry = {
     task: {
       ...concurrent.registry.task,
       prepare: async ({ intent, runEffect }) => {
-        await new Promise((resolve) => { releaseSlowPrepare = resolve; });
+        await new Promise((resolve) => { releaseSlowPrepare = resolve; markSlowPrepareEntered(); });
         return runEffect(async () => ({ payload: { taskId: intent.taskId }, result: { taskId: intent.taskId, receipt: 'slow' } }));
       },
     },
   };
   const inFlight = concurrent.execute({ registry: slowRegistry });
-  for (let attempt = 0; attempt < 50 && !(await concurrent.journal.readAll()).length; attempt += 1) await new Promise((resolve) => setTimeout(resolve, 1));
+  // Durable intent appears before prepare is entered. Wait for the actual
+  // suspended effect, rather than racing journal I/O with an unbound callback.
+  await Promise.race([slowPrepareEntered, inFlight.then(() => { throw new Error('slow prepare finished before inspection'); })]);
   const inspectedInFlight = await inspectCommandJournal(concurrent.load(), { journal: concurrent.journal, registry: slowRegistry });
   assert.deepEqual(inspectedInFlight.blocked, [], 'live same-process command must not be projected as recovery blocker');
   releaseSlowPrepare();
   await inFlight;
 
+
+
+  // A command can acquire and release ownership entirely while a journal file
+  // read is outstanding. The read window retains it without changing recovery
+  // semantics or allowing a closed window to acquire later markers.
+  const window = harness('inspection-window');
+  const durableRead = window.journal.entriesAfter;
+  window.journal.entriesAfter = async () => {
+    window.journal.markActive(76);
+    window.journal.clearActive(76);
+    return [{ schemaVersion: 2, seq: 76, commandId: 'cmd_76_task', missionId: 'mission', type: 'task',
+      stateVersionBefore: 0, status: 'preparing', effectStarted: true }];
+  };
+  const captured = await window.journal.captureInspection();
+  assert.equal(window.journal.isActive(76), false);
+  assert.equal(captured.isActive(76), true, 'retain ownership acquired during asynchronous journal capture');
+  window.journal.markActive(77);
+  assert.equal(captured.isActive(77), false, 'successful capture unsubscribes before later activity');
+  window.journal.clearActive(77);
+  const windowInspection = await inspectCommandJournal(window.load(), { journal: captured, registry: window.registry });
+  assert.deepEqual(windowInspection.blocked, []);
+  window.journal.entriesAfter = async () => { throw Object.assign(new Error('capture read failed'), { code: 'CAPTURE_READ_FAILED' }); };
+  await assert.rejects(window.journal.captureInspection(), error => error.code === 'CAPTURE_READ_FAILED');
+  window.journal.entriesAfter = durableRead;
+  const afterError = await window.journal.captureInspection();
+  assert.equal(afterError.isActive(76), false, 'a later capture does not inherit a prior window ownership');
 
   const confirmedAbsent = harness('confirmed-absent');
   await confirmedAbsent.journal.append({

@@ -21,6 +21,7 @@ import {
   createSemanticTaskBinding,
   freezeSemanticSnapshot,
 } from '../client-runtime/semantic-snapshot.mjs';
+import { completeCorrectness } from '../client-runtime/correctness-coverage.mjs';
 
 const digest = (char) => `sha256:${char.repeat(64)}`;
 
@@ -335,7 +336,7 @@ const gateResult = ({
   correctness = true,
   extra = {},
 }) => deepFreeze({
-  benchmark: benchmark.map((item) => ({ ...item, correctness: { passed: correctness, total: 24 } })),
+  benchmark: benchmark.map((item) => ({ ...item, correctness: correctness ? completeCorrectness(24) : { passed: false, total: 24 } })),
   tracer,
   profiler,
   environment,
@@ -678,7 +679,7 @@ for (const [label, value] of [
 // --- legacy results without a decision --------------------------------------
 {
   const legacy = deepFreeze({
-    benchmark: defaultBenchmark().map((item) => ({ ...item, correctness: { passed: true, total: 24 } })),
+    benchmark: defaultBenchmark().map((item) => ({ ...item, correctness: completeCorrectness(24) })),
     environment: deepFreeze({ runtime: 'live-runtime', liveHardware: true }),
   });
   const { gate, decision } = runGateCase('legacy / no diagnostics or binding retained', createState(), legacy);
@@ -771,7 +772,7 @@ const semanticDiagnosticBinding = (overrides = {}) => binding({
 const semanticBenchmark = () => [{ environment: 'C500', profile: 'primary', value: 80, unit: 'us' }];
 const semanticResult = (diagnosticBinding, { semanticOverride } = {}) => deepFreeze({
   semanticBinding: semanticOverride === undefined ? semanticBinding : semanticOverride,
-  benchmark: semanticBenchmark().map((item) => ({ ...item, correctness: { passed: true, total: 24 } })),
+  benchmark: semanticBenchmark().map((item) => ({ ...item, correctness: completeCorrectness(24) })),
   tracer: tracerEvidence({ binding: diagnosticBinding }),
   profiler: profilerEvidence({ binding: diagnosticBinding }),
   environment: semanticEnv(),

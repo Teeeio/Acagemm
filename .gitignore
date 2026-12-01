@@ -8,6 +8,7 @@ dist/
 data/
 runtime/
 .gpu-venv/
+.local-gpu-wsl/
 release/
 vendor/npm-cache/
 *.log

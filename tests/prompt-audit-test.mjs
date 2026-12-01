@@ -105,15 +105,18 @@ try {
   //    passed to start.goal, and the provider start double itself reads the audit
   //    file before returning (write-before-send ordering).
   // ---------------------------------------------------------------------------
-  const makeState = () => ({
+  const makeState = () => {
+    const roundStart = Date.now();
+    return ({
     activeMissionId: mission.id,
     missions: [mission],
     iterationStats: {
-      roundBudget: { roundId, roundNumber: 1, startedAt: new Date().toISOString(), deadlineAt: new Date(Date.now() + 900000).toISOString(), budgetMs: 900000, status: 'active' },
+      roundBudget: { roundId, roundNumber: 1, startedAt: new Date(roundStart).toISOString(), deadlineAt: new Date(roundStart + 900000).toISOString(), budgetMs: 900000, status: 'active' },
       roundExperience: context,
       roundExperienceSelection: selection,
     },
   });
+  };
 
   for (const [mode, clientKey] of [['claude-code', 'claudeClient'], ['codex-cli', 'codexClient']]) {
     const runtimeBridge = path.join(bridgeDir, mode);
@@ -146,6 +149,12 @@ try {
     const started = await runtime.startRun({ state, mission, goal: 'Optimize the affine kernel for sm86.', workspace, experienceContext: context, roundId });
     assert.equal(started.handled, true);
     assert.ok(capturedGoal, `${mode}: provider start must have been invoked`);
+    assert.ok(state.agent.searchStrategyContext, 'managed start must freeze host-owned search advice');
+    const strategyBytes = JSON.stringify(state.agent.searchStrategyContext, null, 2);
+    assert.ok(capturedGoal.includes(strategyBytes), 'provider receives the exact persisted strategy');
+    assert.ok(auditSeenInsideStart.prompt.includes(strategyBytes), 'strategy is audited before provider starts');
+    assert.equal(state.iterationStats.roundBudget.roundNumber, 1, 'advice cannot allocate a new round');
+    assert.equal(state.iterationStats.roundBudget.budgetMs, 900000, 'advice cannot alter the fixed round budget');
     // Recompute independently from the captured string (never from the audit object).
     assert.equal('sha256:' + sha256Hex(capturedGoal), auditSeenInsideStart.promptDigest);
     assert.equal(utf8Bytes(capturedGoal), auditSeenInsideStart.promptBytes);
@@ -157,10 +166,31 @@ try {
     assert.equal(onDisk.promptBytes, utf8Bytes(capturedGoal));
     assert.equal(state.agent.promptAudit.digest, onDisk.promptDigest);
     assert.equal(state.agent.promptAudit.path, auditPath);
+    assert.equal(onDisk.promptMode, 'initial-full');
+    assert.equal(onDisk.promptProtocolVersion, 'operator-studio.iteration-prompt/v2');
+    assert.equal(state.agent.promptAudit.promptMode, 'initial-full');
+    const control = JSON.parse(capturedGoal.match(/HOST ROUND CONTROL \(JSON\): ([^\n]+)/)[1]);
+    assert.equal(control.runId, state.agent.runId);
+    assert.equal(control.roundId, roundId);
+    assert.equal(control.executionDeadlineAt, state.agent.executionDeadlineAt);
+    assert.ok(control.remainingAgentMs > 0);
+    assert.ok(control.remainingRoundMs > 0);
     assert.ok(onDisk.prompt.includes(selectionRecord.id), 'audit prompt must expose the selected experience ID');
     assert.ok(onDisk.prompt.includes(chineseSummary) === false, 'fixture summary is not fabricated into the prompt');
     assert.equal(onDisk.selection?.contextId, context.contextId);
     assert.deepEqual(onDisk.selection?.selected?.map((item) => [item.id, item.version]), [[selectionRecord.id, 1]]);
+    for (const checkpoint of [
+      { missionId: 'OTHER', stage: 'agent-run-baseline', stableChangedFiles: ['foreign-secret.py'] },
+      { missionId: mission.id, stage: 'candidate-apply', stableChangedFiles: ['stale.py'] },
+    ]) {
+      const isolated = makeState();
+      isolated.workflowRecovery = { checkpoints: [
+        { missionId: mission.id, stage: 'agent-run-baseline', stableChangedFiles: ['older.py'] }, checkpoint,
+      ] };
+      await runtime.startRun({ state: isolated, mission, goal: 'Check checkpoint scope.', workspace, experienceContext: context, roundId });
+      assert.match(capturedGoal, /Changed files inherited at generation start: not supplied/);
+      assert.doesNotMatch(capturedGoal, /foreign-secret\.py|stale\.py|older\.py/);
+    }
   }
 
   // ---------------------------------------------------------------------------

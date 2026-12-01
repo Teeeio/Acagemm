@@ -14,10 +14,11 @@ creation, schema migration and execution remain outside this module.
 - `createSeedState()` returns a fresh reference state with three historical
   Missions, the first active, fixture Knowledge/candidates, Agent profiles,
   capability registry and audit/runtime projections.
-- `createProductState()` returns an initial product state with one ready Mission,
-  idle Agent and Benchmark, required missing Baseline, empty candidate/Knowledge
-  collections and no active current-best candidate. It first constructs the seed
-  state, then replaces the product-specific fields.
+- `createProductState()` returns an empty product home: no Missions or Projects,
+  null active identities, idle unassigned Agent/Benchmark, no target environments,
+  missing Baseline, empty candidate/Knowledge collections and no current best.
+  It uses the domain factory's unassigned projection, never the reference seed.
+  The empty home is paused and has no started budget or execution.
 
 The injected `createMissionDomainState(missionId, stage='diagnosis')` supplies
 Mission defaults, including recovery paths. It must be an in-memory factory;
@@ -30,8 +31,8 @@ Example: `createStateInitialization({ createMissionDomainState }).createSeedStat
 
 ## Dependencies and side effects
 
-Imports only reference data, Mission shapes, evidence shapes, objective/token
-helpers and Mission intent. It consumes the injected Mission domain factory and
+Imports only reference data, Mission shapes, evidence shapes and objective/token
+helpers. It consumes the injected Mission domain factory and
 does not import `state-store`, storage/workspace adapters, queues or providers.
 The only effects are allocating records and generating timestamp metadata; no
 files, Git operations, processes, network requests, Agent or hardware runs occur.
@@ -45,7 +46,9 @@ and cannot prove live hardware evidence. Product readiness is metadata, not a
 completed preflight, frozen semantic approval, successful test or provisioned
 Workspace. Neither constructor backfills Project registration or fully normalizes
 its result; callers use the Mission domain normalization contract where required.
-No new persisted format or Profile/test policy is introduced.
+No new persisted format or Profile/test policy is introduced. Explicit reference
+fixture mode alone chooses the historical examples; production startup never
+creates a sample Mission or treats opening the client as hardware admission.
 
 ## Verification and changes
 

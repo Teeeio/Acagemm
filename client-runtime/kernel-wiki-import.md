@@ -179,3 +179,55 @@ Author checks: `node --check client-runtime/kernel-wiki-import.mjs` and
 `node --check scripts/import-kernel-wiki.mjs`. Independent tests
 (`tests/kernel-wiki-import-test.mjs`) and shared registration belong to writer D;
 cross-file behavior is checked only after exact candidate combination.
+
+
+## Unified knowledge material import (P2)
+
+This is a bounded extension of the existing experience repository and Wiki importer. It adds no storage schema, runtime service, model call, Mission, test queue or hardware probe. The only new logical record category is the P1 annotation.
+
+`KNOWLEDGE_IMPORT_SCHEMA_VERSION = operator-studio.knowledge-import/v1`.
+Material is exactly `{schemaVersion,sourceKey,entries}`. Each of at most 256 entries is exactly `{key,title,content,scope,knowledgeMetadata,evidenceRefs?}`. Keys are safe bounded identifiers; duplicate entry keys fail. Imported records are human guidance, unverified, nonpublishable; machine provenance remains present in knowledge metadata. Initial visibility is project. Reimport preserves visibility/status/expiry, and never reactivates disabled knowledge.
+
+`previewKnowledgeImport(store,material,{projectId,author,now,allowedProjectIds?,verifySharedMaterials?})` is read-only, validates all entries, and returns `{schemaVersion,materialDigest,projectId,repositoryRevision,author,previewDigest,actions,maintenance}`. Each action binds key/id/create|update|unchanged/fromVersion/toVersion/changedFields. Source/entry/project derive one stable id; the original provenance and an import ownership reference must agree for every later version. A different source cannot take over a record id.
+
+`applyKnowledgeImport(store,material,preview,{projectId,author,now,allowedProjectIds?,verifySharedMaterials?})` recalculates the preview. Any changed material, project, author, repository revision or preview action gives `KNOWLEDGE_IMPORT_PREVIEW_CONFLICT` (409), with no mutation. Validation/source conflicts retain their ordinary 400/409 domain errors. The one repository transaction appends all versions or none. Reimporting identical material after a fresh preview does not write or advance revision. Removed upstream entries remain in history.
+
+Old KernelWiki snapshots, ids, digests, output shapes and selection metadata retain their exact interpretation. Both imports share the private append/update/no-op/all-store-validation executor. No migration or broadening of old applicability is performed.
+
+`createExperienceService({repository,now,createId,verifySharedMaterials?})` keeps read/create/update/observation/retrieval/Wiki methods and adds previewImport, applyImport, annotateManual and probe. Shared writes use only the constructor's independently trusted synchronous material-review function. No body flag can stand in for it; absence fails closed. Trusted callers can pass allowedProjectIds through service options, never ordinary HTTP bodies. `probe(query)` only invokes retrieveWithSelection.
+
+`createExperienceApiService({loadState,experiences,resolveAccess?})` keeps only read/create/update required for construction. New ports are required only at their calls. resolveAccess receives the read-only current state and resolved route project; only its bounded existing-project allowlist can expand reads or reference validation. The route project cannot be replaced. Without the port, access stays in the current project.
+
+Canonical material is deliberately strict: scope defaults (tags/hardware/dtype/shape)
+must be supplied in the P1 stored shape. Optional operator/architecture keep P1 shape.
+Title/content/refs and metadata must equal the P1 append/update result. Noncanonical
+input fails KNOWLEDGE_IMPORT_INVALID (400); applicability is never filled in.
+Preview/apply accept the same trusted host allowlist and material-review options.
+Ownership URIs are not measured evidence. Generic CRUD cannot submit or erase them.
+Shared no-op packets have the same record/materials fields and cover exact source,
+processing and evidence references recursively. An HTTPS URL is not public-access proof.
+
+
+### Empty and partial upstream materials
+
+entries accepts 0..256 items. An empty material still has a valid schema/sourceKey
+and is bound to the same project, author, material digest and repository revision.
+Preview and apply validate the entire existing store on every path, including zero
+entries and no-op. Entries absent upstream are never deleted, archived, reactivated
+or otherwise revised by import. No-op apply does not write or advance revision.
+
+The preview includes bounded `maintenance`:
+`{policy:'retain-history',suppliedEntries:<0..256>,
+absentEntries:'preserved-without-state-change',missingEntryIds:null,
+reason:'source-manifest-not-recorded'}`. Apply returns the same object. It is covered
+by previewDigest and strict preview binding. Existing ownership IDs/references are
+one-way hashes of project/source/entry and retain no source-to-entry manifest, so
+missing IDs are unknown; null does not mean an empty missing set. Import must not
+guess IDs from other sources, create an index or infer upstream deletions. This is
+a maintenance notice, not evidence or a state change. Prior material and all record
+versions remain available through the existing source/history references.
+
+The pure preview/apply API rejects transport decorators and unknown business fields.
+Only the HTTP route may remove the known response __bridge decorator from the nested
+preview on apply; the strict business keys, full digest and repository binding stay
+unchanged. Direct application/pure callers supply an undecorated preview.

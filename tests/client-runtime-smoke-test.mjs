@@ -6,6 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
+import {cpuReferenceEnvironment,awaitCPUReferenceRelease,appendFixtureInputCases,freezeFixtureSemantics,normalizeMissionTestMatrix,trackOwnedFixtureChild,stopOwnedFixtureChild,assertOwnedTemporaryRoot} from './owned-fixture-lifecycle.mjs';
 
 const rootDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 // Use a disposable system temp root so the smoke server does not depend on
@@ -23,7 +24,7 @@ const testService = spawn('node', ['test-service/mock-server.mjs'], {
 const child = spawn('node', ['client-runtime/local-server.mjs'], {
   cwd: rootDir,
   stdio: ['ignore', 'pipe', 'pipe'],
-  env: {
+  env: cpuReferenceEnvironment({
     ...process.env,
     API_PORT: String(port),
     SERVE_WEB: 'false',
@@ -32,8 +33,13 @@ const child = spawn('node', ['client-runtime/local-server.mjs'], {
     OPERATOR_RUNTIME_MODE: 'reference-fixture',
     OPERATOR_AUTO_TICK: '0',
     OPERATOR_TEST_SERVICE_URL: `http://127.0.0.1:${testServicePort}`,
-  },
+  }),
 });
+trackOwnedFixtureChild(testService);
+trackOwnedFixtureChild(child);
+const runtimeLogs=[];
+for(const [label,process] of [['runtime',child],['mock-service',testService]])
+  for(const stream of [process.stdout,process.stderr])stream.on('data',chunk=>runtimeLogs.push(`${label}: ${chunk}`));
 
 const request = async (pathname, options = {}) => {
   const response = await fetch(`${baseUrl}${pathname}`, { ...options, headers: { 'Content-Type': 'application/json', ...(options.headers || {}) } });
@@ -56,7 +62,7 @@ const waitForServer = async () => {
   for (let attempt = 0; attempt < 100; attempt += 1) {
     try { await request('/api/health'); return; } catch { await new Promise((resolve) => setTimeout(resolve, 100)); }
   }
-  throw new Error('Mock API did not start.');
+  throw new Error(`Mock API did not start.\n${runtimeLogs.join('')}`);
 };
 
 try {
@@ -160,6 +166,7 @@ try {
   assert.equal(agentState.agent.status, 'awaiting_action');
   assert.equal(agentState.agent.currentAction.type, 'candidate.plan');
   assert.equal(agentState.agent.currentAction.approvalRequired, false);
+  await awaitCPUReferenceRelease(request,agentState);
   assert.match(agentState.agent.artifacts.find((artifact) => artifact.kind === 'Candidate Plan').title, /Smoke Mission/);
   assert.match(agentState.agent.toolCalls.find((call) => call.name === 'Experience Search').summary, /C500/);
   const candidateEvents = await request(`/api/missions/${missionId}/events?after=${startedEvents.nextSequence}`);
@@ -194,8 +201,8 @@ try {
   await assert.rejects(readFile(path.join(workspacePath, 'kernels', 'plan_cache.hpp'), 'utf8'));
   const reapplied = await request('/api/actions/apply-patch', { method: 'POST', body: JSON.stringify({ candidate: 'candidate-02' }) });
   assert.equal(reapplied.state.workflowRecovery.checkpoints.length, 2);
-  const matrix = { environments: ['C500'], stages: ['Correctness', 'Full Benchmark'] };
-  const baselineRunPy = [
+  const matrix = normalizeMissionTestMatrix({ environments: ['C500'], stages: ['Correctness', 'Full Benchmark'] });
+  const baselineRunPy = appendFixtureInputCases([
     'def get_inputs():',
     '    return {"value": 1}',
     '',
@@ -205,7 +212,7 @@ try {
     'def reference(inputs):',
     '    return inputs["value"]',
     '',
-  ].join('\n');
+  ].join('\n'),matrix);
   await request('/api/actions/start-benchmark', {
     method: 'POST',
     body: JSON.stringify({
@@ -228,6 +235,7 @@ try {
     if (baselineState.baseline?.status === 'complete' && baselineState.benchmark?.status === 'idle') break;
     await new Promise((resolve) => setTimeout(resolve, 200));
   }
+  await freezeFixtureSemantics(request,missionId);
   await request('/api/actions/start-benchmark', { method: 'POST', body: JSON.stringify({ matrix, timeoutSeconds: 1 }) });
   const reviewRequested = await request('/api/actions/request-review', { method: 'POST', body: JSON.stringify({ outcome: 'supplement', note: '补充一个长尾 shape 回归结果' }) });
   assert.equal(reviewRequested.state.stage, 'validation');
@@ -414,8 +422,8 @@ try {
   assert.equal(rerun.state.runHistory[0].candidateSourceRunId, startedMission.state.agent.runId);
   console.log('[smoke] full mission workflow passed');
 } finally {
-  child.kill();
-  testService.kill();
-  await Promise.all([child, testService].map((process) => process.exitCode === null ? new Promise((resolve) => process.once('exit', resolve)) : Promise.resolve()));
+  await request('/api/actions/stop-mission',{method:'POST',body:'{}'}).catch(()=>{});
+  await Promise.all([child,testService].map(child=>stopOwnedFixtureChild(child)));
+  assertOwnedTemporaryRoot(smokeRoot);
   await rm(smokeRoot, { recursive: true, force: true });
 }

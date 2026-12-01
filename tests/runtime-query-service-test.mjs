@@ -56,3 +56,17 @@ assert.deepEqual(calls.map((call) => call.status), [200, 200, 200]);
 assert.equal(calls[0].body.id, 'mission 1');
 
 console.log('[runtime-query-service] preflight, state, workspace, simulation, and route contracts passed');
+
+let backendReads = 0;
+const staleBackend = createRuntimeQueryService({
+  loadState: async () => structuredClone(state), ensureMissionWorkspace: async () => '/workspace',
+  inspectWorkspace: async () => ({ ready: true, baselineEmpty: false }), inspectSources: async () => ({}),
+  preflightAgent: async () => ({ ready: true }), inspectSourceContent: async () => true,
+  artifactDirForMission: () => '/artifacts', isStrictZeroSourceMission: () => false,
+  isSimulationRuntime: () => false, presentWorkspacePath: value => value,
+  inspectTestBackend: async () => { backendReads++; return { ready: false, code: 'TARGET_QUALIFICATION_EXPIRED' }; } });
+assert.equal((await staleBackend.buildPreflight(state.missions[0], { candidateGenerationOnly: true })).ready, true);
+assert.equal(backendReads, 0);
+assert.equal((await staleBackend.preflight()).payload.preflight.ready, false);
+assert.equal(backendReads, 1, 'public preflight still requires the ordinary backend qualification');
+console.log('[runtime-query-service] internal CPU preparation omits backend readiness only; public preflight preserves it');

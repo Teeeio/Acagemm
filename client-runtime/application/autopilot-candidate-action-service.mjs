@@ -1,3 +1,4 @@
+import { assertResourcesReleased } from '../cancellation-contract.mjs';
 import { PatchPolicyCheckError } from './candidate-commands.mjs';
 
 export const createAutopilotCandidateActionService = ({ executeCommand, journal, saveState, registry }) => {
@@ -31,8 +32,17 @@ export const createAutopilotCandidateActionService = ({ executeCommand, journal,
     }
   };
   const resumeCandidate = async ({ state, mission, startMainRound }) => {
-    const goal = `${mission.goal || state.agent?.goal || ''}\n【系统恢复】同 runner / 同 shape baseline 已完成，请生成一个有真实工作区 Diff 的 run.py 优化候选。`;
-    return startMainRound({ state, goal });
+    const admission = state.agent?.candidateValidation;
+    const recovery = admission?.passed === false ? `\n【前次准入失败】${admission.code || 'CANDIDATE_ADMISSION_FAILED'}: ${admission.detail || 'Inspect the complete Workspace Diff.'}\nRemove temporary probe files that are not deliverables, or declare every real changed dependency. Do not weaken admission or change the frozen oracle/matrix/budget.` : '';
+    const goal = `${mission.goal || state.agent?.goal || ''}\n【系统恢复】同 runner / 同 shape baseline 已完成，请生成一个有真实工作区 Diff 的 run.py 优化候选。${recovery}`;
+    assertResourcesReleased(state);
+    if (state.candidateEvaluations?.some(candidate => candidate.patchDigest)) {
+      throw Object.assign(new Error('A verified candidate must be tested before generating another candidate.'), { code: 'CANDIDATE_PENDING_BEFORE_RESUME', status: 409 });
+    }
+    // awaiting_action here is a client baseline action, not an executing Agent.
+    // Keep the previous run identity for normal round archival and source facts.
+    const next = { ...state, agent: { ...state.agent, status: 'completed' } };
+    return startMainRound({ state: next, goal });
   };
   return Object.freeze({ applyCandidate, resumeCandidate });
 };

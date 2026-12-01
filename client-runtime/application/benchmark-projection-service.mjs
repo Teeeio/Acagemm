@@ -1,25 +1,42 @@
-export const createBenchmarkProjectionService = ({ operatorTestQueue, testServiceClient, applyOperatorTestSnapshot, artifactDirForMission, mkdir, writeFile, path, collectExperience }) => {
-  const project = async ({ state }) => {
-    if (state.benchmark?.status !== 'running' || !state.benchmark?.testTaskId) return { changed: false, state };
-    const before = JSON.stringify(state.benchmark);
-    try {
-      let snapshot;
-      try { snapshot = await operatorTestQueue.get(state.benchmark.testTaskId); }
-      catch (error) { if (error.code !== 'OPERATOR_TEST_QUEUE_NOT_FOUND') throw error; snapshot = await testServiceClient.get(state.benchmark.testTaskId); }
-      applyOperatorTestSnapshot(state, snapshot);
-      if (typeof collectExperience === 'function' && ['complete', 'failed', 'cancelled'].includes(state.benchmark?.status)) {
-        const mission = state.missions.find((item) => item.id === state.activeMissionId) || {};
-        try { await collectExperience({ state, mission }); }
+export const createBenchmarkProjectionService = ({ operatorTestQueue, testServiceClient, applyOperatorTestSnapshot, artifactDirForMission, mkdir, writeFile, path, collectExperience, preflightExperience }) => {
+  const collectTerminal = async state => {
+    const mission = state.missions.find((item) => item.id === state.activeMissionId) || {};
+        try {
+          if (typeof preflightExperience === 'function') await preflightExperience({ state, mission });
+          await collectExperience({ state, mission });
+        }
         catch (error) {
           state.iterationStats = { ...(state.iterationStats || {}), experienceCollection: {
             ...(state.iterationStats?.experienceCollection || {}), status: 'failed',
             error: { code: error.code || 'ROUND_EXPERIENCE_FAILED', message: error.message, effectUnknown: Boolean(error.effectUnknown) },
           } };
         }
+    state.benchmark.experienceCollectionPending = false;
+  };
+  const project = async ({ state, allowCollection = true }) => {
+    if (state.benchmark?.status !== 'running' || !state.benchmark?.testTaskId) {
+      if (allowCollection && state.benchmark?.experienceCollectionPending === true
+        && ['complete', 'failed', 'cancelled'].includes(state.benchmark.status)) {
+        await collectTerminal(state); return { changed: true, state };
+      }
+      return { changed: false, state };
+    }
+    const before = JSON.stringify(state.benchmark);
+    try {
+      let snapshot;
+      try { snapshot = await operatorTestQueue.get(state.benchmark.testTaskId); }
+      catch (error) { if (error.code !== 'OPERATOR_TEST_QUEUE_NOT_FOUND') throw error; snapshot = await testServiceClient.get(state.benchmark.testTaskId); }
+      applyOperatorTestSnapshot(state, snapshot);
+      if (!state.agentDirectedEvidence && typeof collectExperience === 'function' && ['complete', 'failed', 'cancelled'].includes(state.benchmark?.status)) {
+        if (allowCollection) await collectTerminal(state);
+        else state.benchmark.experienceCollectionPending = true;
       }
       if (state.benchmark?.status === 'complete' && state.benchmark?.result) {
         const mission = state.missions.find((item) => item.id === state.activeMissionId) || {};
-        const root = artifactDirForMission(state.activeMissionId, mission.repository, mission.projectRoot);
+        const missionRoot = artifactDirForMission(state.activeMissionId, mission.repository, mission.projectRoot);
+        const root = state.agentDirectedEvidence
+          ? path.join(missionRoot, 'candidate-tests', state.agentDirectedEvidence.manifestDigest.replace(/^sha256:/, ''), snapshot.taskId)
+          : missionRoot;
         await mkdir(root, { recursive: true });
         const result = state.benchmark.result;
         await Promise.all([

@@ -29,10 +29,16 @@
 // failed producer path does not exist yet), so this file is the intended red baseline. It
 // must not be weakened to match the pre-integration tree.
 import assert from 'node:assert/strict';
+import { measuredParentFixture } from './measured-parent-fixture.mjs';
+import { canonicalJson, contentDigest, validateExecutionManifest } from '../client-runtime/execution-package-contract.mjs';
+import { createSemanticSnapshot, freezeSemanticSnapshot } from '../client-runtime/semantic-snapshot.mjs';
+import { normalizeMissionTestMatrix } from '../client-runtime/test-spec.mjs';
+import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
+import { promisify } from 'node:util';
 
 // Explicit scratch isolation must happen before any production module is imported.
 const tempRoot = await mkdtemp(path.join(os.tmpdir(), 'operator-failed-feedback-'));
@@ -45,6 +51,7 @@ const { createSharedGpuExperienceVerifier } = await import('../client-runtime/ap
 
 try {
 
+const executeFile = promisify(execFile);
 const sha256Hex = (value) => createHash('sha256').update(value, 'utf8').digest('hex');
 const digest = (label) => `sha256:${sha256Hex(label)}`;
 const prefixed = (value) => `sha256:${String(value).replace(/^sha256:/iu, '').toLowerCase()}`;
@@ -101,6 +108,41 @@ const makeBinding = (label, workspaceId) => ({
   adapter: { id: 'python-shared-gpu', version: '1', languages: ['python'] },
 });
 
+// Original CPU fixture task, declared before submission and never inferred from
+// a later lookup. Counts/profiles retain the existing feedback test contract.
+const affineTaskMatrix = () => ({ correctnessCases: 4,
+  correctness: { tensors: { inputs: [{ name: 'x', dtype: 'float32', shape: ['N'] }],
+    outputs: [{ name: 'out', dtype: 'float32', shape: ['N'] }] } },
+  benchmark: { shapes: [1024, 16, 1025].map((N, index) => ({
+    name: ['primary', 'small', 'boundary'][index], dims: { N }, inputShapes: { x: [N] },
+  })) },
+});
+const originalPackage = ({ mission, candidateId, patchDigest, binding }) => {
+  const testSpec = structuredClone(mission.semanticSnapshot.testSpec);
+  assert.deepEqual(testSpec, mission.testMatrix.testSpec);
+  const source = 'def run(x):\n    return x * 1.0 + 0.0\n';
+  const layers = [ ['candidate', { 'run.py': source }], ['dependency', {}],
+    ['acceptance', { 'oracle.py': source, 'testSpec.json': canonicalJson(testSpec) }] ]
+    .map(([role, contents]) => {
+      const files = Object.entries(contents).sort(([a], [b]) => a.localeCompare(b)).map(([name, bytes]) => ({
+        path: name, digest: contentDigest(bytes), size: Buffer.byteLength(bytes), type: 'file',
+      }));
+      return { role, id: role, files, digest: contentDigest(canonicalJson({ role, files })) };
+    });
+  const manifest = validateExecutionManifest({ format: 'operator-execution-package/v1', schemaVersion: 1,
+    language: 'python', adapter: structuredClone(binding.adapter), target: structuredClone(binding.target),
+    build: structuredClone(binding.build), binding: { missionId: mission.id, workspaceId: mission.id,
+      candidateId, candidateDigest: patchDigest }, environment: { id: 'feedback-cpu-fixture', digest: binding.environmentDigest },
+    entrypoints: { candidate: 'run.py', acceptance: 'oracle.py' }, layers,
+    acceptance: { digest: layers[2].digest, testSpecDigest: contentDigest(canonicalJson(testSpec)),
+      semanticDigest: mission.semanticSnapshot.digest },
+  });
+  binding.acceptanceDigest = manifest.acceptance.digest;
+  binding.packageDigest = contentDigest(canonicalJson(manifest));
+  return { manifest, testSpec, semanticBinding: { semanticSnapshotId: mission.semanticSnapshot.snapshotId,
+    semanticDigest: manifest.acceptance.semanticDigest, testSpecDigest: manifest.acceptance.testSpecDigest } };
+};
+
 // ---------------------------------------------------------------------------
 // Section 1. Trusted failed-observation verifier matrix.
 // ---------------------------------------------------------------------------
@@ -108,11 +150,14 @@ const buildFailedFixture = ({ code = FAILED_CANDIDATE_CODES[0], message, role = 
   const candidateId = 'candidate-fb';
   const runId = 'run-fb';
   const mission = { id: 'MIS_FB', projectId: 'PROJ_FB', hardware: ['nvidia-gpu'], architecture: ['sm86'], operator: 'generic_affine', tags: ['affine'] };
+  mission.testMatrix = normalizeMissionTestMatrix(affineTaskMatrix());
+  mission.semanticSnapshot = freezeSemanticSnapshot(createSemanticSnapshot({ mission }), { now: iso() });
   const binding = makeBinding('fb', mission.id);
   const error = typedError({ code, role, phase, ...(message ? { message } : {}) });
   const correctness = makeCorrectness({ error, metrics });
   const environment = makeEnvironment();
   const patchDigest = digest('fb-patch');
+  const original = originalPackage({ mission, candidateId, patchDigest, binding });
   const evidence = {
     missionId: mission.id, candidateId, runId, patchDigest,
     packageDigest: binding.packageDigest, environmentDigest: binding.environmentDigest, acceptanceDigest: binding.acceptanceDigest,
@@ -128,6 +173,7 @@ const buildFailedFixture = ({ code = FAILED_CANDIDATE_CODES[0], message, role = 
     resourceRelease: { confirmed: true, status: 'confirmed', resources: [] },
     payload: {
       missionId: mission.id, requestId: runId, purpose: 'candidate',
+      matrix: structuredClone(mission.testMatrix), semanticBinding: structuredClone(original.semanticBinding),
       candidate: { id: candidateId, digest: patchDigest },
       packageDigest: binding.packageDigest, admissionId: binding.admissionId, preparedArtifactDigest: binding.preparedArtifactDigest,
       environmentDigest: binding.environmentDigest, acceptanceDigest: binding.acceptanceDigest,
@@ -142,14 +188,14 @@ const buildFailedFixture = ({ code = FAILED_CANDIDATE_CODES[0], message, role = 
       status: 'failed', purpose: 'candidate', testTaskId: task.taskId, runId, requestId: runId,
       resourceRelease: { confirmed: true, status: 'confirmed' },
       candidate: { id: candidateId, digest: patchDigest },
-      matrix: { correctnessCases: 4 },
+      matrix: structuredClone(mission.testMatrix),
       executionPackage: structuredClone(binding),
       result: structuredClone(result),
     },
   };
   const observation = { evidence: structuredClone(evidence), evidenceRefs: ['result.json'] };
   const admitted = new Map([[binding.admissionId, binding.preparedArtifactDigest]]);
-  return { binding, mission, candidateId, runId, patchDigest, error, correctness, environment, result, evidence, task, state, observation, admitted };
+  return { binding, original, mission, candidateId, runId, patchDigest, error, correctness, environment, result, evidence, task, state, observation, admitted };
 };
 
 // The admission port validates the actual request the verifier assembled (identity,
@@ -169,7 +215,13 @@ const fixtureVerifier = (fixture, { readTask = true, artifactValid = true } = {}
       if (!request.candidate || typeof request.candidate.id !== 'string' || !request.candidate.id
         || request.candidate.digest !== prefixed(fixture.patchDigest)) throw new Error('admission request is missing the candidate binding');
       if (!request.target || !request.build || !request.adapter) throw new Error('admission request is missing target/build/adapter');
-      return { admission: { preparedArtifactDigest: fixture.admitted.get(request.admissionId) }, manifest: { requestId: request.requestId }, environment: {} };
+      assert.equal(contentDigest(canonicalJson(fixture.original.manifest)), request.packageDigest);
+      assert.deepEqual(request.candidate, { id: fixture.original.manifest.binding.candidateId, digest: fixture.original.manifest.binding.candidateDigest });
+      assert.deepEqual(request.target, fixture.original.manifest.target);
+      assert.deepEqual(request.build, fixture.original.manifest.build);
+      assert.deepEqual(request.adapter, fixture.original.manifest.adapter);
+      return { admission: { preparedArtifactDigest: fixture.admitted.get(request.admissionId) },
+        manifest: structuredClone(fixture.original.manifest), testSpec: structuredClone(fixture.original.testSpec), environment: {} };
     },
   },
   packageAdapter: { verifyPreparedArtifact: async () => ({ valid: artifactValid }) },
@@ -431,13 +483,16 @@ const createScenario = async ({ name }) => {
   projectState.createMission(state, {
     title: `Failed feedback ${name}`, goal: `Optimize the affine kernel for ${name}`, metric: 'latency p50',
     hardware: ['local-shared-gpu'], operator: 'generic_affine', tags: ['affine'], repository: `repo-${name}`,
-    testMatrix: { correctnessCases: 4 }, objective: { targetRelativeImprovement: 0.999999 },
+    testMatrix: affineTaskMatrix(), objective: { targetRelativeImprovement: 0.999999 },
   });
   const mission = state.missions.find((item) => item.id === state.activeMissionId);
+  mission.semanticSnapshot = freezeSemanticSnapshot(mission.semanticSnapshot, { now: iso() });
+  state.semanticSnapshot = structuredClone(mission.semanticSnapshot);
   const repository = createExperienceRepository({ rootDir: path.join(tempRoot, 'stores', name) });
   const experienceService = createExperienceService({ repository, now: () => iso(), createId: () => `exp_${name}_${++idCounter}` });
   const tasks = new Map();
   const admitted = new Map();
+  const packages = new Map();
   const verifier = createSharedGpuExperienceVerifier({
     executionPackageStore: {
       // The admission port validates the actual request; it never approves unconditionally.
@@ -446,7 +501,18 @@ const createScenario = async ({ name }) => {
         if (request.missionId !== mission.id) throw new Error(`admission request Mission mismatch: ${request.missionId}`);
         if (request.workspaceId !== mission.id) throw new Error(`admission request workspace mismatch: ${request.workspaceId}`);
         if (!request.candidate?.id || !request.candidate?.digest) throw new Error('admission request lacks a candidate binding');
-        return { admission: { preparedArtifactDigest: admitted.get(request.admissionId) }, manifest: { requestId: request.requestId }, environment: {} };
+        const original = packages.get(request.admissionId);
+        if (!original) throw new Error('original package receipt is missing');
+        const { manifest } = original;
+        assert.equal(request.packageDigest, contentDigest(canonicalJson(manifest)));
+        assert.equal(request.environmentDigest, manifest.environment.digest);
+        assert.equal(request.acceptanceDigest, manifest.acceptance.digest);
+        assert.deepEqual(request.candidate, { id: manifest.binding.candidateId, digest: manifest.binding.candidateDigest });
+        assert.deepEqual(request.target, manifest.target);
+        assert.deepEqual(request.build, manifest.build);
+        assert.deepEqual(request.adapter, manifest.adapter);
+        return { admission: { preparedArtifactDigest: admitted.get(request.admissionId) },
+          manifest: structuredClone(manifest), testSpec: structuredClone(original.testSpec), environment: {} };
       },
     },
     packageAdapter: { verifyPreparedArtifact: async () => ({ valid: true }) },
@@ -465,7 +531,7 @@ const createScenario = async ({ name }) => {
     collectExperience: roundExperience.collect,
   });
   return {
-    name, rootDir, projectState, state, mission, repository, experienceService, roundExperience, projection, tasks, admitted,
+    name, rootDir, projectState, state, mission, repository, experienceService, roundExperience, projection, tasks, admitted, packages,
     bridgeDir: path.join(tempRoot, 'bridges', name), workspaceRoot: missionWorkspaceRoot,
     workspaceForMission: (missionId = mission.id) => path.join(missionWorkspaceRoot, missionId),
   };
@@ -477,6 +543,8 @@ const seedRound = ({ scenario, candidateId, agentRunId }) => {
   const patchDigestRaw = sha256Hex(`${scenario.name}:${candidateId}`);
   const patchDigest = `sha256:${patchDigestRaw}`;
   const binding = makeBinding(scenario.name, scenario.mission.id);
+  const original = originalPackage({ mission: scenario.mission, candidateId, patchDigest, binding });
+  scenario.packages.set(binding.admissionId, structuredClone(original));
   scenario.admitted.set(binding.admissionId, binding.preparedArtifactDigest);
   scenario.state.iterationStats = { ...scenario.state.iterationStats, round: 0 };
   scenario.state.agent = {
@@ -489,7 +557,7 @@ const seedRound = ({ scenario, candidateId, agentRunId }) => {
     files: ['run.py'], patchDigest, candidateGenerationPath: 'structured_edit', degraded: false,
   }];
   scenario.state.currentBest = { candidateId: 'candidate-prior', version: 'cnd.00', value: 9.5, improvement: '-20.0%', status: 'active', measurements: [{ profile: 'primary', value: 9.5 }] };
-  return { roundId, patchDigest, patchDigestRaw, binding, agentRunId };
+  return { roundId, patchDigest, patchDigestRaw, binding, original, agentRunId };
 };
 
 const buildFailedSnapshot = ({ scenario, seed, taskId, queueRunId, candidateId, correctness, error, benchmark = [] }) => {
@@ -511,6 +579,7 @@ const buildFailedSnapshot = ({ scenario, seed, taskId, queueRunId, candidateId, 
     ...(error ? { error: structuredClone(error) } : {}),
     payload: {
       missionId, requestId: queueRunId, purpose: 'candidate', candidate: { id: candidateId, digest: seed.patchDigest },
+      matrix: structuredClone(scenario.mission.testMatrix), semanticBinding: structuredClone(seed.original.semanticBinding),
       packageDigest: seed.binding.packageDigest, admissionId: seed.binding.admissionId, preparedArtifactDigest: seed.binding.preparedArtifactDigest,
       environmentDigest: seed.binding.environmentDigest, acceptanceDigest: seed.binding.acceptanceDigest,
       workspaceId: missionId, target: structuredClone(seed.binding.target), build: structuredClone(seed.binding.build), adapter: structuredClone(seed.binding.adapter),
@@ -543,6 +612,38 @@ const advanceRound = async (scenario, { goal }) => {
   assert.equal(roundTwoId, `${mission.id}:round:2`);
   const workspace = scenario.workspaceForMission();
   await mkdir(workspace, { recursive: true });
+  // Real committed bytes back the injected complete historical parent receipt.
+  // This is a CPU effect fixture, never a claim of actual GPU measurement.
+  await writeFile(path.join(workspace, 'run.py'), 'def run(x):\n    return x * 1.0 + 0.0\n', 'utf8');
+  const git = (args) => executeFile('git', ['-c', 'core.autocrlf=false', '-c', 'core.hooksPath=',
+    '-c', 'commit.gpgsign=false', '-c', 'user.name=Failed Feedback Fixture',
+    '-c', 'user.email=failed-feedback-fixture@example.invalid', ...args],
+  { cwd: workspace, windowsHide: true, timeout: 15_000 });
+  await git(['init']);
+  await git(['add', '--', 'run.py']);
+  await git(['commit', '-m', 'Initialize observed failed feedback fixture source']);
+  const parentSource = (await git(['show', 'HEAD:run.py'])).stdout;
+  assert.equal(parentSource, await readFile(path.join(workspace, 'run.py'), 'utf8'));
+  const parentPatch = (await git(['diff', '--binary', '--no-ext-diff', 'HEAD'])).stdout;
+  assert.equal(parentPatch, '');
+  const restoreParent = target => {
+    // Inject a complete historical CPU effect receipt only after the real
+    // archive has frozen the tested R1 result. No old feedback is rewritten.
+    const preserved = structuredClone({ matrix: target.testMatrix, facts: target.iterationStats.roundFacts,
+      history: target.runHistory, benchmark: target.benchmark, decision: target.decisionReview,
+      failures: target.failureRecords, candidates: target.candidateEvaluations, assets: target.publishedAssets });
+    const fixture = measuredParentFixture({ state: target, mission, source: parentSource,
+      patchDigest: contentDigest(parentPatch), now: iso() });
+    mission.semanticSnapshot = fixture.semanticSnapshot;
+    target.semanticSnapshot = structuredClone(fixture.semanticSnapshot);
+    target.baseline = fixture.baseline;
+    target.currentBest = fixture.currentBest;
+    target.runHistory = [...target.runHistory, fixture.history];
+    assert.deepEqual({ matrix: target.testMatrix, facts: target.iterationStats.roundFacts,
+      history: target.runHistory.slice(0, -1), benchmark: target.benchmark, decision: target.decisionReview,
+      failures: target.failureRecords, candidates: target.candidateEvaluations, assets: target.publishedAssets }, preserved);
+    return fixture.parent;
+  };
   const providerStarts = [];
   const client = {
     describe: async () => ({ installed: true, loggedIn: true, version: 'deterministic-provider-double' }),
@@ -551,7 +652,10 @@ const advanceRound = async (scenario, { goal }) => {
   };
   const agentRuntime = createAgentRuntime({ mode: 'claude-code', bridgeDir: scenario.bridgeDir, codexWorkspace: scenario.workspaceRoot, claudeClient: client });
   const agentRound = createAgentRoundService({
-    resetMissionRunState: scenario.projectState.resetMissionRunState,
+    resetMissionRunState: (...args) => {
+      scenario.projectState.resetMissionRunState(...args);
+      restoreParent(args[0]);
+    },
     resetMissionWorkspace: async () => {},
     createWorkspaceCheckpoint: async (missionId, label) => ({ id: `cp-${label}`, missionId, label, stableDigest: digest(`${scenario.name}:next-checkpoint`), createdAt: iso() }),
     startAgentRun: (target, nextGoal, options) => scenario.projectState.startAgentRun(target, nextGoal, options),
@@ -565,7 +669,15 @@ const advanceRound = async (scenario, { goal }) => {
     artifactGuard: { assertReady: () => {} },
     agentRound, appendRuntimeEvent, addAuditEvent,
   });
-  await orchestration.start({ state, goal });
+  // Align Runtime's final admission with the existing deterministic round clock.
+  // Preserve original budgets and restore the host clock even when startup fails.
+  const realDateNow = Date.now;
+  try {
+    Date.now = () => clock;
+    await orchestration.start({ state, goal });
+  } finally {
+    Date.now = realDateNow;
+  }
   assert.equal(providerStarts.length, 1, 'exactly one provider start for the next round');
   const prompt = providerStarts[0];
   const auditPath = path.join(scenario.bridgeDir, 'prompt-audits', `${state.agent.runId}.json`);

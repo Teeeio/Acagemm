@@ -1,7 +1,41 @@
-import { assertResourcesReleased } from '../cancellation-contract.mjs';
+import { isAgentDirectedIteration, inspectCandidateCapacity } from '../agent-directed-iteration.mjs';
+import { assertResourcesReleased, assertMissionExecutionNotRetired } from '../cancellation-contract.mjs';
 import { validateEvidenceDecision } from '../knowledge-state.mjs';
 
 const isPlainObject = (value) => Boolean(value) && typeof value === 'object' && !Array.isArray(value);
+
+// Generation-only owns one explicit generation and durable candidate freezing.
+// Frozen test submission has a separate explicit entry; this guard never
+// resumes generation or admits mutable-workspace testing for that artifact.
+export const assertGenerationOnlyAction = (state, action) => {
+  assertMissionExecutionNotRetired(state);
+  if (isAgentDirectedIteration(state)) {
+    if (!['run', 'continue-run', 'apply-patch'].includes(action)) throw Object.assign(new Error('新模式使用候选冻结与测试入口。'), { code: 'AGENT_DIRECTED_ACTION_UNAVAILABLE', status: 409 });
+    if (['run', 'continue-run'].includes(action)) {
+      const mission = state.missions.find(item => item.id === state.activeMissionId);
+      const limit = Number(mission.testScenario?.fixedRounds);
+      if (Number.isSafeInteger(limit) && limit > 0 && (state.iterationStats.generationStartRunIds || []).length >= limit)
+        throw Object.assign(new Error('已达到明确的实际生成次数上限。'), { code: 'GENERATION_LIMIT_REACHED', status: 409 });
+      const capacity = inspectCandidateCapacity(state);
+      if (capacity.generating || !capacity.available) throw Object.assign(new Error('当前候选窗口已满或主 Agent 尚未退出。'), { code: 'CANDIDATE_CAPACITY_FULL', status: 409 });
+    }
+    return;
+  }
+  const mission = state.missions?.find((item) => item.id === state.activeMissionId);
+  if (mission?.executionMode !== 'generate-only' && !state.iterationStats?.pendingValidation) return;
+  if (state.iterationStats?.pendingValidation) {
+    throw Object.assign(new Error('候选已冻结，请使用“提交测试”或导出入口；继续生成需先处理测试反馈。'), { code: 'GENERATION_ONLY_PENDING_VALIDATION', status: 409 });
+  }
+  if (action === 'continue-run' && state.iterationStats?.pendingFeedback?.status === 'ready'
+    && state.iterationStats.pendingFeedback.sourceRunId === state.agent?.runId) return;
+  if (!['run', 'apply-patch'].includes(action)) {
+    throw Object.assign(new Error('仅生成模式需要先冻结候选，再通过“提交测试”入口验证。'), { code: 'GENERATION_ONLY_ACTION_UNAVAILABLE', status: 409 });
+  }
+  if (action === 'run' && (state.agent?.runId || state.runHistory?.length || state.candidateEvaluations?.length
+    || state.patchApplied || state.iterationStats?.round > 0)) {
+    throw Object.assign(new Error('仅生成任务已启动过；不能再次运行并覆盖原候选。'), { code: 'GENERATION_ONLY_RUN_UNAVAILABLE', status: 409 });
+  }
+};
 
 // 决策只在其显式绑定身份与当前候选/运行一致时可用，绝不把别的候选/运行的决策
 // 复制到 currentBest 或 review。
@@ -13,8 +47,11 @@ const decisionMatchesIdentity = (decision, candidateId, candidateDigest, runId) 
 
 export const createWorkflowCommandPolicy = ({ addAuditEvent, agentRuntime, appendRuntimeEvent, createCurrentBestState, createDecisionReviewState, isManagedWorkspaceRuntimeMode, markCandidateAccepted, normalizeMissionBudgetMs, now = () => new Date() }) => {
   const guardMutation = (state) => {
+    assertMissionExecutionNotRetired(state);
     assertResourcesReleased(state);
+    if (state.iterationStats?.pendingValidation) assertGenerationOnlyAction(state, 'mutation');
     if (state.missionPaused) {
+      assertGenerationOnlyAction(state, 'paused-mutation');
       const error = new Error('Mission 已暂停，请先恢复任务。');
       error.status = 409;
       throw error;
@@ -81,6 +118,7 @@ export const createWorkflowCommandPolicy = ({ addAuditEvent, agentRuntime, appen
   };
   
   const guardWorkflowTransition = (state, { stages, actionType, label }) => {
+    assertGenerationOnlyAction(state, actionType === 'candidate.plan' ? 'apply-patch' : 'transition');
     const stageAllowed = stages.includes(state.stage);
     const actionAllowed = !actionType || state.agent?.currentAction?.type === actionType;
     if (stageAllowed && actionAllowed) return;

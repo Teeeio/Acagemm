@@ -1,7 +1,12 @@
 # Operator Studio
 
-Operator Studio 是面向异构算子优化的本地 Agent 工作台。当前生产客户端是 TUI；后续 GUI
+Operator Studio 是面向异构算子优化的开发工作台。当前生产客户端是 TUI；后续 GUI
 将复用同一个 HTTP API、应用编排、工作区、测试队列、Gate 和经验库，不再建立第二套流程。
+
+Windows 本机界面预览直接双击项目根 `start.cmd`，加载当前源码并沿用试用版
+数据与设置。界面修改后退出重开即可；仅在用户明确确认后生成新的试用包。
+
+当前开发入口：`npm run tui`。启动先选择进入已有 Mission 或创建新 Mission，再进入任务工作台；打开与保存任务不要求本地 GPU。通用创建默认使用分组交互表单，无需 JSON；任务规格文件可选导入，C550 固定模板为可选示例。工作台按 M 或 Esc 返回任务列表。Windows 分发包尚未完成。发布顺序为本地 NVIDIA → 沐曦和昇腾实机验证 → 云测试后端 → 产品发布；最新计划见 [Windows / TUI 发布计划](docs/development/WINDOWS_TUI_RELEASE_PLAN.md)。下方历史验收仅在原版本和原范围内有效。
 
 > **最新入口（2026-09-15，Phase 3 软件批次）**：Phase 3（KernelWiki 导入器 + 确定性选择 +
 > 现有生产 API/prepare 集成）的**软件实现**已独立验收并集成，生产实现提交
@@ -12,6 +17,11 @@ Operator Studio 是面向异构算子优化的本地 Agent 工作台。当前生
 > `renderedBytes` 为 6 383 UTF-8 字节（**不是**完整 prompt 长度），
 > `publishable=false`。**本批无新的实机模型/GPU 运行**：新生产版本没有新增实机 E2E 或 N20，
 > 三条件（无经验 / 仅本地经验 / 本地+已审查 Wiki）收益**仍待验证**，本批不宣称性能或发布能力。
+> **2026-09-16 后续**：九个 slot 的受控实机研究已完成（九 slot 全部 `full_success` 且可比、
+> 19/19 模型观测、独立产物核验通过、`strictN20Passed=false`），三条件的**描述性** latency 排序
+> 已记录——**尚未验证的是收益的显著性，不是「跑过没有」**，该批次不要重跑。见
+> [experience-study-20260915/status.json](docs/development/evidence/experience-study-20260915/status.json)
+> 与 [study runner 说明](scripts/run-experience-condition-study.md)。
 > 读者说明与必要 CLI/HTTP 用法见
 > [Phase 3 验收说明](docs/development/PHASE3_WIKI_ACCEPTANCE.md)；
 > 单一事实源、全部计数与失败细节见
@@ -178,18 +188,154 @@ benchmark profiles，不能用 Candidate 自己提供的 `reference()` 或输入
    开发证据是真实的本地 correctness/benchmark 测量，可用于本机开发判定。三者都不能升级或
    冒充为可发布的真机 `liveHardware` 经验——真实来源不自动带来发布权。
 
+## 在线研究（Research）
+
+研究是**只读侦察**：它产出的永远是不可信的建议或参考资料，不能修改固定契约（Profile、测试矩阵、
+baseline、oracle、工具权限）。研究与候选验证路径完全隔离——研究产物结构里不存在 `candidates`。
+
+### 谁触发什么
+
+| 触发 | 自动化 | 阶段 | 默认预算 |
+|---|---|---|---|
+| 连续停滞 / 方向审视（隧道视野） | 自动 | `advisory`（建议型：只找一张可行动建议卡片） | 90 s（60–120 s 量级，可配置） |
+| 固定 Profile 经验调研 | 自动，非阻塞 | `experience` | 90 s |
+| 必要 baseline 来源解析（严格零来源 / 候选 baseline） | 自动，来源门禁驱动 | `acquire` → `synthesize` | 采集 10 min；综合用 session 剩余预算；session 总预算 12 min |
+| materializer 拒绝来源后的改选 | 自动 | `acquire` | 同上 |
+| 操作员显式调研 `POST /api/missions/:id/research` | 手动 | 默认 `acquire`（可用 body `runPhase` 覆盖） | 同上 |
+
+已有有效 baseline、固定测试契约和运行证据时，停滞升级**默认只做建议型研究**，不会再默认进入
+`acquire` 去重新寻找/克隆 baseline 仓库。每个入口都必须显式声明阶段；缺失阶段会被拒绝
+（`RESEARCH_PHASE_REQUIRED`），不再回落到任何默认值。
+
+### 自动联网研究（默认关闭）
+
+```json
+{ "sourcePolicy": { "webResearchEnabled": true } }
+```
+
+- `webResearchEnabled` 只控制**自动联网研究入口**：建议型研究、经验调研、来源采集与综合。
+  **默认关闭**——只有显式 `true` 才开启。固定 Profile、通用停滞升级、严格来源路径、候选 baseline、
+  materializer 恢复分支都受同一开关约束，不会从别的分支悄悄启动采集或综合。
+- 它**不影响**本地经验与已审查 KernelWiki 的检索（那条路径属于 `round-experience-service`，与本开关无关）。
+  这正是它不叫 `researchEnabled` 的原因：旧名会让人以为它覆盖全部研究，把非联网的本地经验/Wiki
+  检索也算进去。硬改名，不读旧字段、不做别名回退——已持久化的 `sourcePolicy.researchEnabled`
+  一律按未开启处理。
+- 它**不放宽来源门禁**。关闭研究后如果仍需可验证来源，系统返回显式状态
+  （`needs_human` + `loopStatusReason = research_disabled_source_unresolved`），
+  既不隐式开启研究，也不会启用 semantic fallback。
+- **显式手动调研不受 `webResearchEnabled` 约束**（那是操作员的主动指令），由 `researchPolicy.manualEnabled`
+  （默认 `true`）单独控制，并遵守同一总预算。
+
+### 预算、重试、取消与 fallback
+
+- 一份研究 session 只有一个总 deadline：采集与综合共享它，子阶段不会各拿一份完整预算。
+  可配置项：`sourcePolicy.researchBudgetMs`（建议型，默认 90 s）、`sourcePolicy.acquisitionBudgetMs`
+  （采集，默认 10 min）、`sourcePolicy.researchSessionBudgetMs`（session 总预算，默认 12 min）、
+  `sourcePolicy.synthesizeBudgetMs`（无 session deadline 时的综合兜底，默认 5 min）。
+  综合阶段是真正写笔记的一步：它拿 session 剩余预算，不会被压成建议型研究的 90 s 短预算。
+- 阶段预算与 session deadline 双重约束；任一命中即终止该阶段并请求取消。
+- 来源获取（clone/fetch）**只在迭代推进路径执行，不在状态投影路径执行**，状态查询与正常迭代
+  不会被获取流程拖住。单次尝试有超时上限，只有临时网络错误才会在剩余预算内有限退避；
+  认证/权限/schema/来源策略错误不机械重试。
+- 超时或取消会终止相关子进程并释放资源，不只是标记结束。
+- 研究员判定「没有有效建议」是正常结束，不是协议失败，也不会通过重试去修。
+
+### 材料交付状态
+
+「通过价值筛选」不等于「已注入」。交付阶段可核验：
+
+| 状态 | 含义 |
+|---|---|
+| `available` | 材料可用（已通过价值筛选），尚未被任何轮次选择 |
+| `selected` | 已被某个轮次选择，等待提交 |
+| `prepared` | 已进入该轮次冻结后的 prompt（审计件记录材料 identity + digest） |
+| `submitted` | 执行端真实 run 已绑定该 material digest |
+| `uncertain` | 提交结果不确定：先核对既有运行记录，不盲目再启动一轮 |
+| `discarded` | 过期或不适用，保留原因，不静默丢失 |
+
+preflight 阻止启动、资源门禁未通过或启动抛错时，**材料不会被提前永久消费**：它以 `uncertain`
+状态保留，可再次提交。研究材料经不可信上下文边界（UNTRUSTED DATA + identity + digest）进入目标轮次
+的 prompt，`goal` 只带可核验身份，不再拼裸文本；prompt 审计件与之一致。
+
+### 「无有效建议」与「协议失败」的区别
+
+- **无有效建议**（`no_material` / `transport_failure_only`）：研究正常结束，没有可注入材料。
+  循环继续主候选路径，不重试研究。
+- **协议失败**（`RESEARCH_RESULT_NOT_FOUND` / `RESEARCH_SCHEMA_MISMATCH` / `RESEARCH_RESULT_AMBIGUOUS` /
+  `RESEARCH_RUN_MISMATCH`）：结果定位或分期 schema 校验失败。`RESEARCH_SOURCE_SELECTION_INVALID`
+  作为粗粒度码保留兼容，细分原因在 `error.reasonCode` 与 `error.details` 中。
+
+### 来源可见性
+
+采集 prompt 里写明的**允许主机就是策略真正接受的主机**（默认仅 `github.com` / `gitlab.com`；
+Mission 显式开启 `sourcePolicy.allowDiscoveredSources` 时才接受其它免凭据 HTTPS 主机）。
+告诉研究员一个策略必然拒绝的主机，等于浪费整次采集。
+
+采集阶段由**平台**提供 Source Registry 的只读清单（目录名，上限 40 条），研究员不必猜注册表里有什么，
+也不必触碰 sandbox 之外的目录。sandbox 边界与 prompt 必须一致：授予了 Source Registry 就如实说明它是
+只读参考根，未授予时保持"只有 workspace"的原文。放开整个文件系统不是解决可见性的方式。
+
+### 规定了来源 vs 零来源
+
+来源约束按 Mission 是否**预先声明了来源**分两种，不是按运行时解析出了什么：
+
+- **规定了来源**（`mission.baseline.source` / `mission.upstream.baselineSource` /
+  `mission.upstream.reference`）：不允许用语义来源顶替。拿不到可核验来源时系统停下并请求人工
+  （`needs_human` + `loopStatusReason = baseline_source_unresolved`），不改成"以 Mission 描述为
+  正确性判据"。选源与自动流转两条入口都会拒绝语义来源，直接调用也返回
+  `BASELINE_MANDATED_SOURCE_NO_SUBSTITUTE`。
+- **零来源**：允许在拿不到可核验来源时跳过权威要求，baseline 由 Mission 语义与材料化 Agent 生成。
+  跳过必须可见：`resolution` 记为 `strategy: semantic_fallback`、`skippedAuthority: true` 并带原因，
+  TUI 用独立的「已跳过权威来源（语义 baseline）」标记展示，与 `needs_human` 告警区分开。
+
+语义 baseline 不含上游权威，**不能作为上游算子的证据**：它上面的正确性与性能结论只说明
+"这版实现满足 Mission 描述"，不能当作上游算子的对照结果。判定只读 Mission 自身的声明，
+不读运行时 `state.baseline.source`——后者可能正是解析出来的语义来源，用它做判据会自我印证。
+
+### 结果定位规则
+
+研究员正式结果只来自 `agent_message` 角色事件，且必须满足当前阶段声明的 schema：
+裸 JSON、Markdown 围栏 JSON、带少量说明文字的 JSON 都能定位；正确结果之后出现的无关工具 JSON
+不会覆盖它；存在多个互相冲突的候选时返回明确诊断而不是随意猜一个。
+绝不从任意工具输出里捞取相似 JSON 冒充正式结果，也不取「最后一条能 parse 的事件」。
+唯一允许的一次「仅修格式」是确定性的本地修复（剥围栏、剥说明文字），不重试搜索、不补造证据。
+
+### 后续收益评估方法（尚未执行）
+
+本次改造没有做同预算对照实验，也**不宣称在线研究已经提升优化效果**。后续建议在相同墙钟预算下比较：
+
+- A：本地经验 + 已审查 Wiki，关闭在线 research；
+- B：相同基础能力 + 按知识缺口触发的短预算 research。
+
+比较指标用「最佳可靠结果、首个正确候选耗时、研究成本、无材料比例」，**不把笔记数量或注入数量
+当作性能收益**。
+
 ## 快速启动
 
 ### 兼容 TUI（`tester:c500`，固定 C500 后端）
 
 `npm run tester:c500` 是保留的 C500/C550 兼容 launcher：`tools/local-c500-tester/launcher.cjs`
-固定写入 `OPERATOR_TEST_BACKEND=local-c500`，因此**不能**通过环境变量把它切到本地共享 GPU。
-目标机先完成所选 Agent 的登录，然后运行：
+在不指定后端时默认 `OPERATOR_TEST_BACKEND=local-c500`，语义未变。目标机先完成所选 Agent 的登录，
+然后运行：
 
 ```bash
 npm ci
 npm run tester:c500
 ```
+
+### 本地共享 NVIDIA GPU（`tester:local-gpu`，开发证据、不可发布）
+
+同一条 launcher 路径也可以显式选到本地共享 NVIDIA GPU，不需要经过 E2E driver：
+
+```bash
+npm run tester:local-gpu          # TUI
+npm run tester:local-gpu:doctor   # 机器可读预检（doctor --json）
+```
+
+后端选择可继承，等价写法是 `--backend local-shared-gpu` 或预先设置
+`OPERATOR_TEST_BACKEND=local-shared-gpu`。启动前预检按所选后端判定：这条分支要求后端显式声明
+`publishable=false`（未标记按失败处理），并要求一条厂商中立的 CUDA smoke 通过，但**不要求**
+`mx-smi`、C550 软件栈或 C550 smoke。共享 GPU 结果始终不可发布。
 
 Linux 目标机使用保留的 C500/C550 兼容脚本：
 
@@ -374,7 +520,12 @@ npm run verify:linux-compatibility
 
 ## 开发文档
 
+- [产品规格书](docs/原型文档.md)
+- [CLI 系统对接需求模板](docs/CLI系统对接需求文档.md)
+- [天数 Runner 操作手册（历史接口）](docs/天数Runner算子测试操作手册.md)
+- [TUI 分支交接（2026-09-03 历史记录）](docs/development/handoffTUI.md)
 - [开发文档入口](docs/development/README.md)
+- [历史交接文档归档](docs/archive/README.md)
 - [模块归属与功能索引](docs/development/MODULE_OWNERSHIP.md)
 - [开发架构与依赖方向](docs/development/ARCHITECTURE.md)
 - [Client Runtime 模块契约](client-runtime/README.md)
@@ -384,3 +535,10 @@ npm run verify:linux-compatibility
 - [测试模块契约](tests/README.md)
 - [当前模块与 Workflow 可视化](docs/development/operator-studio-module-workflow.html)
 - [15 分钟团队讲稿](docs/development/operator-studio-team-briefing-15min.md)
+
+C500 and Ascend910B development adapters now use the existing Production API and
+queue. Start with [machine handoff](docs/development/ACCELERATOR_MACHINE_HANDOFF.md)
+and its metadata-only preflight; actual device qualification and publication
+remain separate. Historical C550 evidence/Profile contracts retain their identity.
+
+The `scripts/c500-test.sh` start/doctor modes select the MACA C500 adapter. Its mock/simulation modes explicitly select the retained C550 compatibility entry; they do not qualify C500 hardware.

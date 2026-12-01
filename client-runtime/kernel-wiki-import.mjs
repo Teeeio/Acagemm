@@ -14,7 +14,7 @@
 // still covered by sourceDigest, and is never read as verified performance or as
 // applicability. Original topics are never copied into scope.tags.
 import { createHash } from 'node:crypto';
-import { appendExperience, experienceError, EXPERIENCE_LIMITS, updateExperience, validateExperienceStore } from './experience-contract.mjs';
+import { appendExperience, experienceError, EXPERIENCE_LIMITS, readExperiences, updateExperience, validateExperienceStore } from './experience-contract.mjs';
 
 export const KERNEL_WIKI_SNAPSHOT_SCHEMA_VERSION = 'operator-studio.kernel-wiki-snapshot/v1';
 
@@ -648,61 +648,225 @@ export function applyKernelWikiSnapshot(store, snapshot, options = {}) {
       }
       return { id, unit, head };
     });
-  const records = [];
-  let created = 0;
-  let updated = 0;
-  let unchanged = 0;
-  for (const { id, unit, head } of planned) {
-    const input = {
-      projectId,
-      visibility: 'project',
-      title: unit.title,
-      content: unit.content,
-      scope: unit.scope,
-      author,
-      confidence: 'low',
-      evidenceRefs: [...unit.evidenceRefs],
-      selectionMetadata: unit.selectionMetadata,
-    };
-    if (!head) {
-      const outcome = appendExperience(store, input, { id, now, source: 'human' });
-      created += 1;
-      records.push({ id, version: outcome.result.experience.version });
-      continue;
+  const operations = planned.map(({ id, unit }) => ({ id, input: {
+    projectId, visibility: 'project', title: unit.title, content: unit.content,
+    scope: unit.scope, author, confidence: 'low', evidenceRefs: [...unit.evidenceRefs],
+    selectionMetadata: unit.selectionMetadata,
+  }, matches: importedRecordMatches }));
+  const outcome = commitImportedEntries(store, operations, { now });
+  return { changed: outcome.changed, result: { ...outcome.result,
+    sourceCommit: validated.sourceCommit, snapshotDigest: validated.snapshotDigest } };
+}
+// Shared import executor. Work is validated on an isolated draft even for direct
+// pure callers; only a fully valid append suffix can touch the caller's draft.
+const commitImportedEntries = (store, planned, { now, allowedProjectIds = [], verifySharedMaterials } = {}) => {
+  const working = JSON.parse(JSON.stringify(store));
+  const originalLength = working.records.length;
+  let created = 0, updated = 0, unchanged = 0;
+  const records = [], actions = [];
+  for (const operation of planned) {
+    const { id, input, matches, assertCanonical, validateNoop, key } = operation;
+    const head = working.records.findLast((record) => record.id === id) ?? null;
+    let record, action;
+    if (head && matches(head, input)) {
+      if (validateNoop) validateNoop(working, head);
+      record = head; action = 'unchanged'; unchanged += 1;
+    } else {
+      const outcome = head
+        ? updateExperience(working, id, Object.fromEntries(Object.entries(input).filter(([field]) => field !== 'projectId')),
+          { projectId: input.projectId, expectedVersion: head.version, allowedProjectIds, verifySharedMaterials }, { now })
+        : appendExperience(working, input, { id, now, source: 'human', allowedProjectIds, verifySharedMaterials });
+      record = outcome.result.experience;
+      if (assertCanonical) assertCanonical(record, input);
+      action = head ? 'update' : 'create';
+      if (head) updated += 1; else created += 1;
     }
-    if (importedRecordMatches(head, input)) {
-      unchanged += 1;
-      records.push({ id, version: head.version });
-      continue;
-    }
-    const outcome = updateExperience(store, id, {
-      visibility: 'project',
-      title: unit.title,
-      content: unit.content,
-      scope: unit.scope,
-      author,
-      confidence: 'low',
-      evidenceRefs: [...unit.evidenceRefs],
-      selectionMetadata: unit.selectionMetadata,
-    }, { projectId, expectedVersion: head.version }, { now });
-    updated += 1;
-    records.push({ id, version: outcome.result.experience.version });
+    records.push({ id, version: record.version });
+    if (key !== undefined) actions.push({ key, id, action, fromVersion: head?.version ?? null, toVersion: record.version,
+      changedFields: action === 'unchanged' ? [] : Object.keys(input).filter((field) => field !== 'projectId'
+        && (!head || canonicalJson(head[field]) !== canonicalJson(record[field]))).sort() });
   }
-  records.sort((left, right) => left.id.localeCompare(right.id));
+  validateExperienceStore(working);
   const changed = created + updated > 0;
-  // The full resulting store is validated on every path, including an identical
-  // no-op: "unchanged" must mean the untouched draft is a complete valid store,
-  // never that a corrupt draft was skipped.
+  if (changed) store.records.push(...working.records.slice(originalLength));
+  records.sort((a, b) => a.id.localeCompare(b.id));
+  actions.sort((a, b) => a.key.localeCompare(b.key));
+  return { changed, result: { created, updated, unchanged, records }, actions };
+};
+
+export const KNOWLEDGE_IMPORT_SCHEMA_VERSION = 'operator-studio.knowledge-import/v1';
+const KNOWLEDGE_IMPORT_REFERENCE_PREFIX = 'knowledge-import:sha256:';
+export const isKnowledgeImportOwnershipReference = (value) => typeof value === 'string'
+  && value.trim().toLowerCase().startsWith(KNOWLEDGE_IMPORT_REFERENCE_PREFIX);
+const knowledgeInvalid = (message) => { throw experienceError('KNOWLEDGE_IMPORT_INVALID', message, 400); };
+const knowledgePlain = (value, allowed, label) => {
+  if (!isPlain(value)) knowledgeInvalid(label + ' must be a plain object');
+  for (const key of Reflect.ownKeys(value)) {
+    const descriptor = Object.getOwnPropertyDescriptor(value, key);
+    if (typeof key !== 'string' || ['__proto__', 'constructor', 'prototype'].includes(key)
+      || !descriptor.enumerable || !('value' in descriptor) || !allowed.includes(key)) knowledgeInvalid(label + ' contains an unsupported field');
+  }
+  return value;
+};
+// Before hashing, disallow executable properties, holes, cycles and unbounded trees.
+const boundedKnowledgeJson = (value, ancestors = new Set(), depth = 0, budget = { nodes: 0 }) => {
+  if (++budget.nodes > 100000 || depth > 16) knowledgeInvalid('material exceeds its structural bound');
+  if (value === null || typeof value === 'boolean' || (typeof value === 'number' && Number.isFinite(value))) return;
+  if (typeof value === 'string') { if (value.length > EXPERIENCE_LIMITS.content) knowledgeInvalid('material string exceeds its bound'); return; }
+  if (!value || typeof value !== 'object' || ancestors.has(value)) knowledgeInvalid('material must contain JSON data only');
+  ancestors.add(value);
+  if (Array.isArray(value)) {
+    if (value.length > 256 || Reflect.ownKeys(value).some((key) => key !== 'length'
+      && (typeof key !== 'string' || !/^(0|[1-9][0-9]*)$/u.test(key) || !('value' in Object.getOwnPropertyDescriptor(value, key))))) knowledgeInvalid('material contains an invalid array');
+    for (let i = 0; i < value.length; i++) {
+      if (!Object.hasOwn(value, i)) knowledgeInvalid('material arrays cannot contain holes');
+      boundedKnowledgeJson(value[i], ancestors, depth + 1, budget);
+    }
+  } else {
+    knowledgePlain(value, Object.keys(value), 'material object');
+    for (const child of Object.values(value)) boundedKnowledgeJson(child, ancestors, depth + 1, budget);
+  }
+  ancestors.delete(value);
+};
+const knowledgeIdentifier = (value, label) => {
+  if (typeof value !== 'string' || value !== value.trim() || value.length > 160
+    || !/^[A-Za-z0-9][A-Za-z0-9_.:@-]*$/u.test(value) || value.includes('..')) knowledgeInvalid(label + ' must be a canonical safe identifier');
+  return value;
+};
+const knowledgeRecordId = (projectId, sourceKey, key) => `ki-${sha256(projectId).slice(0, 16)}-${sha256(canonicalJson([sourceKey, key]))}`;
+const knowledgeOwnership = (projectId, sourceKey, key) => KNOWLEDGE_IMPORT_REFERENCE_PREFIX + sha256(canonicalJson([projectId, sourceKey, key]));
+const knowledgeFields = ['visibility', 'title', 'content', 'scope', 'author', 'confidence', 'evidenceRefs', 'knowledgeMetadata'];
+const sameKnowledgeInput = (record, input) => record.projectId === input.projectId && record.source === 'human' && record.kind === 'guidance'
+  && knowledgeFields.every((field) => canonicalJson(record[field]) === canonicalJson(input[field]));
+const assertCanonicalKnowledge = (record, input) => {
+  if (!sameKnowledgeInput(record, input)) knowledgeInvalid('entry values must already have the canonical P1 guidance shape; no applicability or provenance is filled in');
+};
+const validateKnowledgeMaterial = (material) => {
+  boundedKnowledgeJson(material);
+  knowledgePlain(material, ['schemaVersion', 'sourceKey', 'entries'], 'material');
+  if (material.schemaVersion !== KNOWLEDGE_IMPORT_SCHEMA_VERSION) knowledgeInvalid('unsupported material schema');
+  knowledgeIdentifier(material.sourceKey, 'sourceKey');
+  if (!Array.isArray(material.entries) || material.entries.length > 256) knowledgeInvalid('entries must contain 0..256 entries');
+  const seen = new Set();
+  for (const entry of material.entries) {
+    knowledgePlain(entry, ['key', 'title', 'content', 'scope', 'knowledgeMetadata', 'evidenceRefs'], 'entry');
+    const key = knowledgeIdentifier(entry.key, 'entry.key');
+    if (seen.has(key)) knowledgeInvalid('duplicate entry key');
+    seen.add(key);
+    if (!Object.hasOwn(entry, 'scope') || !Object.hasOwn(entry, 'knowledgeMetadata')) knowledgeInvalid('entry scope and knowledgeMetadata are required');
+    const refs = entry.evidenceRefs ?? [];
+    if (!Array.isArray(refs) || refs.length >= EXPERIENCE_LIMITS.refs || refs.some(isKnowledgeImportOwnershipReference)) knowledgeInvalid('entry evidenceRefs must leave one reserved import ownership slot');
+  }
+  if (Buffer.byteLength(canonicalJson(material)) > EXPERIENCE_LIMITS.storeBytes) knowledgeInvalid('material exceeds the repository byte bound');
+  return material;
+};
+const importOptions = (options) => {
+  knowledgePlain(options, ['projectId', 'author', 'now', 'allowedProjectIds', 'verifySharedMaterials'], 'import options');
+  const projectId = knowledgeIdentifier(options.projectId, 'projectId');
+  const author = options.author;
+  if (typeof author !== 'string' || !author || author !== author.trim() || author.length > 160 || hasControlCharacters(author)) knowledgeInvalid('author must be a canonical bounded string');
+  if (typeof options.now !== 'string' || !Number.isFinite(Date.parse(options.now))) knowledgeInvalid('now must be an ISO timestamp');
+  const now = new Date(options.now).toISOString();
+  const allowedProjectIds = options.allowedProjectIds ?? [];
+  if (!Array.isArray(allowedProjectIds) || allowedProjectIds.length > 100) knowledgeInvalid('allowedProjectIds must be a bounded trusted list');
+  allowedProjectIds.forEach((id) => knowledgeIdentifier(id, 'allowedProjectId'));
+  if (options.verifySharedMaterials !== undefined && typeof options.verifySharedMaterials !== 'function') knowledgeInvalid('material review must be an injected function');
+  return { projectId, author, now, allowedProjectIds, verifySharedMaterials: options.verifySharedMaterials };
+};
+// A canonical no-op still rechecks current transitive access and current sharing
+// approval. It does not consume history capacity merely to validate an unchanged row.
+const validateImportNoop = (store, record, { allowedProjectIds, verifySharedMaterials }) => {
+  readExperiences(store, record.id, { projectId: record.projectId, allowedProjectIds });
+  if (record.visibility !== 'shared') return;
+  if (typeof verifySharedMaterials !== 'function') knowledgeInvalid('shared knowledge requires an independent material access review');
+  const pending = [record], visited = new Set(), materials = [];
+  while (pending.length) {
+    const current = pending.pop(), key = current.id + '@' + current.version;
+    if (visited.has(key)) continue;
+    if (visited.size >= EXPERIENCE_LIMITS.records) knowledgeInvalid('material reference closure exceeds its bound');
+    visited.add(key);
+    const head = store.records.findLast((item) => item.id === current.id);
+    if (current.visibility !== 'shared' || head?.visibility !== 'shared') throw experienceError('EXPERIENCE_NOT_FOUND', 'Referenced record is unavailable in the authorized scope', 404);
+    materials.push(...(current.knowledgeMetadata?.provenance.sources ?? []));
+    for (const item of current.knowledgeMetadata?.provenance.processing ?? []) if (item.reference) materials.push({ reference: item.reference, ...(item.digest === undefined ? {} : { digest: item.digest }) });
+    for (const reference of current.evidenceRefs) materials.push({ reference });
+    for (const reference of current.knowledgeMetadata?.relations ?? []) {
+      const target = store.records.find((item) => item.id === reference.id && item.version === reference.version);
+      if (!target) throw experienceError('EXPERIENCE_NOT_FOUND', 'Referenced record is unavailable in the authorized scope', 404);
+      pending.push(target);
+    }
+  }
+  const unique = [...new Map(materials.map((item) => [canonicalJson(item), item])).values()].sort((a, b) => canonicalJson(a).localeCompare(canonicalJson(b)));
+  let approved;
+  try { approved = verifySharedMaterials(freeze(JSON.parse(JSON.stringify({ record, materials: unique })))); }
+  catch { knowledgeInvalid('shared knowledge material review failed'); }
+  if (approved !== true) knowledgeInvalid('shared knowledge materials are not independently authorized');
+};
+const planKnowledgeImport = (store, material, options) => {
   validateExperienceStore(store);
-  return {
-    changed,
-    result: {
-      created,
-      updated,
-      unchanged,
-      records,
-      sourceCommit: validated.sourceCommit,
-      snapshotDigest: validated.snapshotDigest,
-    },
+  validateKnowledgeMaterial(material);
+  const { projectId, author } = options;
+  const entries = material.entries.map((entry) => {
+    const id = knowledgeRecordId(projectId, material.sourceKey, entry.key);
+    const marker = knowledgeOwnership(projectId, material.sourceKey, entry.key);
+    const first = store.records.find((record) => record.id === id);
+    const head = store.records.findLast((record) => record.id === id);
+    if (head && (head.projectId !== projectId || head.source !== 'human' || head.kind !== 'guidance'
+      || !first?.knowledgeMetadata || !first.evidenceRefs.includes(marker) || !head.evidenceRefs.includes(marker)
+      || first.knowledgeMetadata.provenance.sourceType !== entry.knowledgeMetadata?.provenance?.sourceType
+      || canonicalJson(first.knowledgeMetadata.provenance.sources) !== canonicalJson(entry.knowledgeMetadata?.provenance?.sources?.slice(0, first.knowledgeMetadata.provenance.sources.length)))) {
+      throw experienceError('EXPERIENCE_ID_CONFLICT', 'Experience id belongs to a different imported source identity', 409);
+    }
+    return { key: entry.key, id, input: { projectId, visibility: head?.visibility ?? 'project', title: entry.title, content: entry.content,
+      scope: entry.scope, author, confidence: 'low', evidenceRefs: [...(entry.evidenceRefs ?? []), marker], knowledgeMetadata: entry.knowledgeMetadata },
+    matches: sameKnowledgeInput, assertCanonical: assertCanonicalKnowledge,
+    validateNoop: (working, record) => validateImportNoop(working, record, options) };
+  });
+  // References to other entries in the same material are applied before their
+  // consumers. Cycles cannot manufacture previously available knowledge versions.
+  const byId = new Map(entries.map((entry) => [entry.id, entry])), ordered = [], visiting = new Set(), done = new Set();
+  const visit = (entry) => {
+    if (done.has(entry.id)) return;
+    if (visiting.has(entry.id)) knowledgeInvalid('imported entry relations contain a cycle');
+    visiting.add(entry.id);
+    for (const reference of (Array.isArray(entry.input.knowledgeMetadata?.relations) ? entry.input.knowledgeMetadata.relations : [])) {
+      if (byId.has(reference.id) && !store.records.some((record) => record.id === reference.id && record.version === reference.version)) visit(byId.get(reference.id));
+    }
+    visiting.delete(entry.id); done.add(entry.id); ordered.push(entry);
   };
+  entries.sort((a, b) => a.key.localeCompare(b.key)).forEach(visit);
+  return ordered;
+};
+const knowledgePreview = (store, material, options) => {
+  const planned = planKnowledgeImport(store, material, options);
+  const scratch = JSON.parse(JSON.stringify(store));
+  const applied = commitImportedEntries(scratch, planned, options);
+  const preview = { schemaVersion: KNOWLEDGE_IMPORT_SCHEMA_VERSION, materialDigest: sha256(canonicalJson(material)), projectId: options.projectId,
+    repositoryRevision: store.revision, author: options.author, actions: applied.actions,
+    // Existing ownership hashes do not retain a source-to-entry manifest. Do not
+    // guess absent ids, disclose unrelated records, or delete historical entries.
+    maintenance: { policy: 'retain-history', suppliedEntries: material.entries.length,
+      absentEntries: 'preserved-without-state-change', missingEntryIds: null,
+      reason: 'source-manifest-not-recorded' } };
+  return { preview: freeze({ ...preview, previewDigest: sha256(canonicalJson(preview)) }), applied, scratch };
+};
+export function previewKnowledgeImport(store, material, options = {}) {
+  return knowledgePreview(store, material, importOptions(options)).preview;
+}
+export function applyKnowledgeImport(store, material, previewBinding, options = {}) {
+  const trusted = importOptions(options);
+  boundedKnowledgeJson(previewBinding);
+  knowledgePlain(previewBinding, ['schemaVersion', 'materialDigest', 'projectId', 'repositoryRevision', 'author', 'actions', 'maintenance', 'previewDigest'], 'preview binding');
+  // Compare identities before evaluating a now-stale plan, so stale references
+  // cannot turn a preview conflict into an accidental partial import.
+  if (previewBinding.schemaVersion !== KNOWLEDGE_IMPORT_SCHEMA_VERSION || previewBinding.projectId !== trusted.projectId
+    || previewBinding.author !== trusted.author || previewBinding.repositoryRevision !== store.revision
+    || previewBinding.materialDigest !== sha256(canonicalJson(validateKnowledgeMaterial(material)))) {
+    throw experienceError('KNOWLEDGE_IMPORT_PREVIEW_CONFLICT', 'Material, project, author or repository changed after preview', 409);
+  }
+  const { preview, applied, scratch } = knowledgePreview(store, material, trusted);
+  if (canonicalJson(previewBinding) !== canonicalJson(preview)) throw experienceError('KNOWLEDGE_IMPORT_PREVIEW_CONFLICT', 'Preview binding changed after preview', 409);
+  if (applied.changed) store.records.push(...scratch.records.slice(store.records.length));
+  return { changed: applied.changed, result: { ...applied.result, schemaVersion: KNOWLEDGE_IMPORT_SCHEMA_VERSION,
+    materialDigest: preview.materialDigest, previewDigest: preview.previewDigest, projectId: trusted.projectId, sourceKey: material.sourceKey, maintenance: preview.maintenance } };
 }

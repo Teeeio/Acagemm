@@ -8,15 +8,20 @@ import { promisify } from 'node:util';
 import { fileURLToPath } from 'node:url';
 import { resolvePythonExecutable } from '../client-runtime/platform-runtime.mjs';
 import { WIKI_SELECTION_POLICY_VERSION } from '../client-runtime/experience-selection.mjs';
+import { assertKnownOperatorLanguage } from '../client-runtime/operator-language.mjs';
 import {
   GPU_ATTEMPT_SCHEMA_VERSION, GPU_SUMMARY_SCHEMA_VERSION, ROUND_FACTS_SCHEMA_VERSION,
   budgetTerminalEvidence, buildConfigFingerprint, collectModelObservationEvidence, combineAttemptOutcome, digestJson,
-  evaluateFamilyOutcome, evaluateMissionStopReceipt, hasDurableCollectedExperience, hexDigest, verifyContinuationAudit,
+  evaluateFamilyOutcome, evaluateMissionStopReceipt, hasDurableCollectedExperience, hasDurableCandidateExperience, hexDigest, verifyContinuationAudit,
 } from './shared-gpu-acceptance.mjs';
 import {
   EXPERIENCE_CONDITIONS, EXPERIENCE_STUDY_GOAL_POLICY_VERSION, EXPERIENCE_STUDY_GOAL_SUFFIX,
   EXPERIENCE_STUDY_SCHEMA_VERSION, studySnapshotIdentity, verifyExperienceConditionAudit,
 } from './experience-condition-study.mjs';
+import {
+  G_LOCAL_CORE_MISSIONS, G_LOCAL_CORE_NOISE_RULE, localCoreMissionForEntry, localCoreObjective,
+} from './g-local-core-missions.mjs';
+import { evaluateLocalCoreMission, summarizeLocalCoreBatch } from './local-core-acceptance.mjs';
 
 // Acceptance driver only: setup commands, then read-only observation of the
 // production autopilot. No candidate injection, fake provider, Gate override,
@@ -39,10 +44,31 @@ const declaredModelSource = declaredModelValue
   ? 'declared'
   : (mode === 'codex-cli' ? 'configured-default' : 'unknown');
 const limit = Number(process.env.E2E_GPU_TIMEOUT_MS || 12 * 60_000);
-const families = (process.env.E2E_GPU_FAMILIES || 'affine,reduction,normalization').split(',');
+const families = (process.env.E2E_GPU_FAMILIES || 'affine,reduction,normalization')
+  .split(',').map((entry) => entry.trim()).filter(Boolean);
+// Which Mission set the family entries name. `default` is the historical
+// three-family control-flow fixture and is untouched; `g-local-core` resolves each
+// entry as one frozen §15.2 Mission identity (`family@spec`) instead.
+const missionSet = String(process.env.E2E_GPU_MISSION_SET || 'default').trim();
+assert.ok(['default', 'g-local-core'].includes(missionSet), 'Unknown E2E_GPU_MISSION_SET: ' + missionSet);
+const localCore = missionSet === 'g-local-core';
+if (localCore) {
+  // An unknown or misspelled entry is an error, never a silently different Mission.
+  for (const entry of families) {
+    assert.ok(localCoreMissionForEntry(entry),
+      `Unknown G-LOCAL-CORE Mission: ${entry} (frozen ids: ${G_LOCAL_CORE_MISSIONS.map((item) => item.id).join(', ')})`);
+  }
+}
 const desiredTasks = Number(process.env.E2E_GPU_CANDIDATE_TASKS || 2);
 assert.ok(Number.isFinite(limit) && limit >= 30_000 && limit <= 30 * 60_000);
 assert.ok(Number.isInteger(desiredTasks) && desiredTasks >= 1 && desiredTasks <= 3);
+// G-LOCAL-CORE settles one Candidate per Mission: its target is reachable, so
+// reaching it ends the Mission after a single round and the default "two
+// completed Candidates plus a continuation round" condition could never be met.
+// `E2E_GPU_CANDIDATE_TASKS` stays respected in the default set only.
+if (localCore && process.env.E2E_GPU_CANDIDATE_TASKS !== undefined) {
+  throw new Error('E2E_GPU_CANDIDATE_TASKS applies to the default Mission set; G-LOCAL-CORE settles one Candidate per Mission');
+}
 const mainAgentBudgetMs = Number(process.env.OPERATOR_MAIN_AGENT_BUDGET_MS || 180_000);
 const logicalCleanupMs = Number(process.env.OPERATOR_CODEX_LOGICAL_CLEANUP_MS || 60_000);
 
@@ -70,6 +96,13 @@ if (studyCondition !== null && !studySnapshotRaw) {
   throw new Error('E2E_KERNEL_WIKI_SNAPSHOT is required for a study condition');
 }
 const studyEnabled = studyCondition !== null;
+// The controlled experience study and G-LOCAL-CORE ask different questions and
+// use different Mission identities: the study's `full_success` requires a clean
+// rollback, which an adopted round never produces, so an invocation may not claim
+// both. Rejected here, before any process is spawned.
+if (localCore && studyEnabled) {
+  throw new Error('E2E_GPU_MISSION_SET=g-local-core cannot be combined with E2E_EXPERIENCE_CONDITION');
+}
 let studySnapshotPath = null;
 let studySnapshot = null;
 let studySnapshotIdentityValue = null;
@@ -81,6 +114,25 @@ if (studyEnabled) {
   studySnapshot = JSON.parse(await readFile(studySnapshotPath, 'utf8'));
   studySnapshotIdentityValue = studySnapshotIdentity(studySnapshot);
 }
+// Which implementation language the Mission this driver creates declares
+// (E2E_GPU_IMPLEMENTATION). Unset means `pytorch-python`, which is what every
+// previous run created, so the default path is unchanged. A diagnostic may name
+// any *registered* adapter id from `client-runtime/operator-language.mjs` to
+// exercise, end to end, a language the platform declares support for; an unknown
+// id is refused here, before any process is spawned, and an id the bound backend
+// does not cover is refused later by the preparation admission.
+//
+// Two fixtures may not be re-labelled. The frozen G-LOCAL-CORE set measures the
+// production workflow on its twelve Missions, and its recorded numbers describe
+// PyTorch Missions; the controlled experience study's Mission is part of its
+// recorded design identity. Both are refused rather than silently reinterpreted.
+const implementationLanguage = String(process.env.E2E_GPU_IMPLEMENTATION || 'pytorch-python').trim();
+assertKnownOperatorLanguage(implementationLanguage);
+if (implementationLanguage !== 'pytorch-python') {
+  if (localCore) throw new Error('E2E_GPU_IMPLEMENTATION cannot re-label the frozen G-LOCAL-CORE Mission set');
+  if (studyEnabled) throw new Error('E2E_GPU_IMPLEMENTATION cannot be combined with the controlled experience study');
+}
+
 // The study goal suffix is appended only when the explicit condition is set; the
 // unconfigured default goal stays byte-identical.
 const studyGoal = (goal) => (studyEnabled ? `${goal} ${EXPERIENCE_STUDY_GOAL_SUFFIX}` : goal);
@@ -103,6 +155,25 @@ const sourceFor = (family) => `import torch\n\ndef inputs_for(rows, cols):\n    
 // override the historical in-repo default is unchanged. Only the parent directory
 // is overridden: every run still gets its own mkdtemp runRoot below it, and no
 // other driver behavior (matrix, budgets, timeout, families, tasks) is affected.
+// How the production Runtime for this attempt is started.
+//   runtime           (default, historical): this driver spawns
+//                     client-runtime/local-server.mjs itself with a run-scoped env.
+//   production-entry: launch through the production TUI's own client
+//                     (tools/local-c500-tester/production-api.mjs) — the exact
+//                     ensureProductionRuntime + assertProductionPreflight pair
+//                     tui.mjs runs at startup, under the env contract the launcher
+//                     exports (OPERATOR_TEST_BACKEND, LOCAL_C500_TESTER_HOME,
+//                     LOCAL_C500_API_PORT). G-LOCAL-CORE requires the official
+//                     entry, not a harness that spawns the server itself.
+// The switch changes ONLY how the Runtime process comes up. Mission setup, the
+// read-only observation loop, every assertion, the Gate and the evidence written
+// by this driver are identical in both modes.
+const launchMode = String(process.env.E2E_GPU_LAUNCH_MODE || 'runtime').trim();
+assert.ok(['runtime', 'production-entry'].includes(launchMode), 'Unknown E2E_GPU_LAUNCH_MODE: ' + launchMode);
+const isProcessAlive = (pid) => {
+  try { process.kill(pid, 0); return true; } catch (error) { return error.code === 'EPERM'; }
+};
+
 const artifactParentOverride = String(process.env.E2E_GPU_ARTIFACT_DIR || '').trim();
 const parent = artifactParentOverride ? path.resolve(artifactParentOverride) : path.join(root, '.tmp-real-agent');
 await mkdir(parent, { recursive: true });
@@ -127,6 +198,14 @@ const teardownWrites = [];
 const summaries = [];
 const familyTargets = [];
 const familyStopReceipts = [];
+// The production-measured naive-v0 baseline per Mission, read from the live state
+// right after the baseline settled. Audit + §15.2 comparison input; never a
+// substitute for a missing measurement.
+const localCoreBaselines = [];
+// The production identity each G-LOCAL-CORE Candidate's settlement was bound to,
+// read from the pre-stop state. Retained so a report can show which record the
+// verdict rested on instead of only asserting that a binding held.
+const localCoreBindings = [];
 let teardownStop = null;
 
 // --- read-only response-model observation ---------------------------------
@@ -318,6 +397,16 @@ const config = {
   driverVersion: null,
   families: [...families],
   candidateTasks: desiredTasks,
+  // Which frozen Mission set the family entries name. Kept OUT of the default
+  // configuration so an existing fingerprint is not retired by a value that
+  // describes nothing about that set.
+  ...(localCore ? { missionSet, noiseRule: G_LOCAL_CORE_NOISE_RULE.relativeImprovement } : {}),
+  // The language the Mission was created with is a measurement condition — a CUDA
+  // Mission and a PyTorch Mission are different experiments — so it enters the
+  // fingerprint. Only when it is not the default: the default was already the
+  // language of every previous run, and re-stating it would retire every retained
+  // fingerprint for a value that describes no change.
+  ...(implementationLanguage === 'pytorch-python' ? {} : { implementation: implementationLanguage }),
   matrix: structuredClone(matrix),
   promptPolicy: {
     // The policy that actually governed this round's selection is the production D
@@ -353,6 +442,17 @@ const baseAttempt = {
   config,
   families: [...families],
   candidateTasks: desiredTasks,
+  // How the production Runtime was started. Deliberately OUTSIDE `config`: a
+  // fingerprint that only differed by launch path would retire every retained
+  // audit and study comparison for a reason that is not a measurement condition.
+  // The value is still recorded on the attempt and summary so G-LOCAL-CORE
+  // evidence says which path produced it instead of implying it from a script name.
+  launch: {
+    mode: launchMode,
+    entry: launchMode === 'production-entry'
+      ? 'tools/local-c500-tester/production-api.mjs#ensureProductionRuntime+assertProductionPreflight'
+      : 'direct client-runtime/local-server.mjs spawn',
+  },
   code: codeManifest,
   observedTargets: [],
   completedFamilies: [],
@@ -439,6 +539,11 @@ const stopMissionNow = async (ownedMissionId) => {
     initialReceipt, observations, finalState };
 };
 
+// Declared outside the try because teardown runs in `finally`, which cannot see
+// bindings introduced inside the try block. Every exit path must be able to stop
+// the Runtime the official entry started for this attempt.
+let productionHome = null;
+let productionEntry = null;
 try {
 const runtimeEnv = { ...process.env, API_PORT: String(port), SERVE_WEB: 'false', OPERATOR_RUNTIME_MODE: mode,
   OPERATOR_CODEX_MODEL: codexModel,
@@ -457,17 +562,59 @@ const runtimeEnv = { ...process.env, API_PORT: String(port), SERVE_WEB: 'false',
 // operator shell can never silently change the strict oracle's selection.
 if (studyEnabled) runtimeEnv.OPERATOR_EXPERIENCE_CONDITION = studyCondition;
 else delete runtimeEnv.OPERATOR_EXPERIENCE_CONDITION;
-child = spawn(process.execPath, ['client-runtime/local-server.mjs'], {
-  cwd: root, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'], env: runtimeEnv,
-});
-runtimeSpawned = true;
-child.stdout.on('data', (value) => logs.push(String(value)));
-child.stderr.on('data', (value) => logs.push(String(value)));
-child.on('error', (error) => { exit = { error: error.message }; });
-child.on('exit', (code, signal) => { exit = { code, signal }; });
+// The official entry starts the Runtime detached and writes its output into the
+// tester home instead of this process's pipes, so diagnostics are pulled from that
+// log on demand — a failed startup still shows the Runtime's own reason.
+const collectProductionLogs = async () => {
+  if (!productionHome) return;
+  try { logs.push((await readFile(path.join(productionHome, 'logs', 'runtime.log'), 'utf8')).slice(-20000)); } catch { /* no log yet */ }
+};
+if (launchMode === 'production-entry') {
+  // production-api.mjs resolves its tester home, port and backend at module load,
+  // so the run-scoped env has to be in place BEFORE the import, not just before the
+  // call. LOCAL_C500_TESTER_HOME keeps the official entry's data and logs inside
+  // this attempt's runRoot instead of the operator's real tester home.
+  productionHome = path.join(runRoot, 'production-home');
+  Object.assign(process.env, runtimeEnv);
+  process.env.LOCAL_C500_TESTER_HOME = productionHome;
+  process.env.LOCAL_C500_API_PORT = String(port);
+  // The same two values the launcher exports for `--backend local-shared-gpu`.
+  process.env.OPERATOR_TEST_BACKEND = 'local-shared-gpu';
+  // 'replace' keeps a stale instance from an earlier attempt out of this run; the
+  // entry refuses to attach to a Runtime whose backend it did not launch itself.
+  process.env.OPERATOR_EXISTING_RUNTIME_POLICY = 'replace';
+  productionEntry = await import('../tools/local-c500-tester/production-api.mjs');
+  await mkdir(path.join(productionHome, 'logs'), { recursive: true });
+  await productionEntry.ensureProductionRuntime({ existingRuntimePolicy: 'replace' });
+  runtimeSpawned = true;
+  // The TUI's own startup gate, in the same order tui.mjs calls them. A preflight
+  // failure means the official entry would have refused to start on this backend,
+  // so the attempt has to fail here instead of producing evidence from a path the
+  // entry itself rejects.
+  productionEntry.assertProductionPreflight(await productionEntry.runDoctor());
+} else {
+  child = spawn(process.execPath, ['client-runtime/local-server.mjs'], {
+    cwd: root, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'], env: runtimeEnv,
+  });
+  runtimeSpawned = true;
+  child.stdout.on('data', (value) => logs.push(String(value)));
+  child.stderr.on('data', (value) => logs.push(String(value)));
+  child.on('error', (error) => { exit = { error: error.message }; });
+  child.on('exit', (code, signal) => { exit = { code, signal }; });
+}
 
 // --- read-only observation helpers ----------------------------------------
 const candidateDigestOf = (task) => hexDigest(task?.payload?.candidate?.digest || task?.result?.environment?.candidateDigest);
+// Digests reach this harness in two string forms: `candidateDigestOf` normalizes to
+// bare lowercase hex, while the live state records (`benchmark.candidate.digest`,
+// `decisionReview.gate.decision.binding.candidateDigest`) keep their `sha256:`
+// prefix. Comparing the two forms directly reports a mismatch where the Candidate
+// is in fact identical, so every digest comparison goes through this.
+const sameDigest = (left, right) => {
+  const a = hexDigest(left);
+  const b = hexDigest(right);
+  return a !== null && b !== null && a === b;
+};
 const candidateSourceRunIdOf = (task) => task?.payload?.candidate?.sourceRunId
   || task?.payload?.candidateSourceRunId || null;
 const queueRequestIdOf = (task) => task?.payload?.requestId || null;
@@ -485,6 +632,64 @@ const archivedRoundsForTask = (state, task) => {
   return (state?.runHistory || []).filter((round) => hexDigest(round?.candidateDigest) === digest
     && round?.queueRequestId === queueRequestId);
 };
+// The production decision that settles a G-LOCAL-CORE Candidate. Read from the
+// live state projection — the same object the round archive stores — and accepted
+// only when it carries a terminal resolution AND names a Candidate this attempt
+// really observed complete. An unresolved review is not a settlement; a review
+// bound to some other Candidate is not this Mission's settlement. The Gate's own
+// adoption/progress status is passed through verbatim, or as null when the Gate
+// recorded no decision; it is never inferred from the resolution outcome.
+const LOCAL_CORE_RESOLUTIONS = ['adopt', 'retain', 'reference', 'reject'];
+const localCoreSettledReview = (state, completedTasks) => {
+  const review = state?.decisionReview;
+  if (!review || !isNonBlank(review.candidateId)) return null;
+  const outcome = review.resolution?.outcome;
+  if (!LOCAL_CORE_RESOLUTIONS.includes(outcome)) return null;
+  const task = orderCompleted(completedTasks)
+    .find((item) => item.payload?.candidate?.id === review.candidateId);
+  if (!task) return null;
+  const decision = review.gate?.decision || null;
+  return {
+    candidateId: review.candidateId,
+    taskId: task.taskId,
+    candidateDigest: candidateDigestOf(task) || null,
+    resolutionOutcome: outcome,
+    recommendation: review.recommendation || null,
+    resolutionNote: review.resolution?.note || null,
+    gateResult: review.gate?.result || null,
+    gatePassed: review.gate?.passed ?? null,
+    adoptionStatus: decision?.adoption?.status || null,
+    progressStatus: decision?.progress?.status || null,
+    stage: state?.stage || null,
+    receivedAt: new Date().toISOString(),
+  };
+};
+// The production decision per completed Candidate, bound by candidate digest.
+// The archived round is authoritative — it is the same object the round ledger
+// kept — and the live settlement only fills a field the archive did not record
+// for the Candidate it actually settled. Which source supplied each value is
+// retained (`settledBy`) so a report never presents an observation as an archive
+// read, or the reverse.
+const localCoreDecisionsFor = (state, completedTasks, settlement) => completedTasks.map((task) => {
+  const digest = candidateDigestOf(task) || null;
+  const round = archivedRoundsForTask(state, task)[0] || null;
+  const review = round?.decisionReview || null;
+  const decision = review?.gate?.decision || null;
+  const observed = settlement && sameDigest(settlement.candidateDigest, digest) ? settlement : null;
+  const pick = (archived, live) => (archived ?? live ?? null);
+  return {
+    candidateDigest: digest,
+    taskId: task.taskId || null,
+    roundId: round?.roundId || null,
+    resolutionOutcome: pick(review?.resolution?.outcome, observed?.resolutionOutcome),
+    recommendation: pick(review?.recommendation, observed?.recommendation),
+    gateResult: pick(review?.gate?.result, observed?.gateResult),
+    gatePassed: pick(review?.gate?.passed, observed?.gatePassed),
+    adoptionStatus: pick(decision?.adoption?.status, observed?.adoptionStatus),
+    progressStatus: pick(decision?.progress?.status, observed?.progressStatus),
+    settledBy: decision ? 'archived-round-gate' : observed ? 'observed-settlement' : 'none',
+  };
+});
 // Select the retained pre-send audit for exactly the frozen target round. Never
 // the newest file and never state.agent.runId (which may be a third round or a
 // same-round recovery attempt).
@@ -509,6 +714,7 @@ const findRetainedAudit = async ({ auditDir, missionId, roundId, sourceRunId }) 
   for (let attempt = 0; attempt < 120; attempt++) {
     try { health = await request('/api/health'); break; } catch { if (exit) break; await sleep(250); }
   }
+  if (!health) await collectProductionLogs();
   assert.ok(health, 'Runtime did not start: ' + logs.join(''));
   assert.equal(health.runtime.mode, mode);
   assert.equal(health.runtime.connected, true, JSON.stringify(health.runtime));
@@ -522,11 +728,19 @@ const findRetainedAudit = async ({ auditDir, missionId, roundId, sourceRunId }) 
     config.provider.cliVersionSource = 'runtime-descriptor';
   }
   for (const family of families) {
-    assert.ok(Object.hasOwn(expressions, family), 'Unknown family: ' + family);
-    const source = sourceFor(family).replace(
+    // The Mission's own identity and content. In the default set these are the
+    // historical fixture values, byte-identical; in G-LOCAL-CORE they come from
+    // the frozen Mission, never from a default that happens to be nearby.
+    const mission = localCore ? localCoreMissionForEntry(family) : null;
+    if (!localCore) assert.ok(Object.hasOwn(expressions, family), 'Unknown family: ' + family);
+    const source = mission ? mission.source : sourceFor(family).replace(
       "x = torch.linspace(-2, 2, rows * cols, device='cuda', dtype=torch.float32).reshape(rows, cols)",
       "x = (torch.linspace(-2, 2, rows * cols, device='cuda', dtype=torch.float32) + 3).reshape(rows, cols)",
     );
+    const missionOperator = mission ? mission.operator : `generic_${family}`;
+    // This Mission's own production-measured naive-v0 value, read once the
+    // baseline really settled below. Null means "not measured", never zero.
+    let localCoreBaselineValue = null;
     const project = (await request('/api/projects', { name: `gpu-${family}`, root: path.join(runRoot, 'projects', family), initializeGit: true })).project;
     await writeFile(path.join(project.repository, 'run.py'), source, 'utf8');
     await exec('git', ['add', 'run.py'], { cwd: project.repository, windowsHide: true });
@@ -548,10 +762,23 @@ const findRetainedAudit = async ({ auditDir, missionId, roundId, sourceRunId }) 
         changed: imported?.changed ?? null,
       };
     }
-    const goal = studyGoal(`优化 ${family} GPU 算子 run.py 的 run(inputs)，FP32，shape=32x256，latency p50 相对 baseline 提升至少 99.9999%，通过 4/4 Correctness 和 Full Benchmark。只修改 run.py 中的实现，不改 reference/get_test_cases/get_benchmark_inputs，不改测试矩阵；禁止本地跑测试、安装依赖、使用网络、修改工作区外文件。候选必须是有界真实 Diff，立即完成一个小优化（例如消除冗余 copy），由系统统一 GPU 队列验证。后续轮次根据真实反馈尝试另一个不同 Diff，不能只给分析。`);
-    const created = await request('/api/missions', { projectId: project.id, title: `${family} generic GPU iteration`, operator: `generic_${family}`, goal,
-      hardware: ['local-shared-gpu'], implementation: 'pytorch-python', metric: 'latency p50', testMatrix: matrix, missionBudgetMs: limit,
-      objective: { mode: 'threshold', metric: 'latency p50', direction: 'minimize', targetRelativeImprovement: 0.999999 } });
+    // 99.9999% 是刻意不可达的，不是占位符。它的作用是让每一轮都判成
+    // `reference`/`reject` 而不是 `adopt`，从而稳定驱动「首轮结束后启动下一轮」
+    // 的控制流——CPU driver 用的是同一手法，
+    // docs/development/CODEX_AGENT_DIAGNOSTIC_HANDOFF.md §0.5 明说了这一点
+    // （"目标刻意设置为几乎不可能达到的 ... 而不是评测优化算法"）。
+    // 把它"修好"成可达值之前，先看这条字符串的两个冻结消费者：goal 是受控经验研究
+    // 设计身份的一部分（docs/development/EXPERIENCE_STUDY_CONTRACT.md），而该研究
+    // 每次调用的停止判据 `full_success` 要求至少一次干净回滚，首个候选一旦被采纳就
+    // 不再保证有回滚。已核实的结果：真实硬件上从未出现过 `eligible`/`adopt`，采纳路径
+    // 只被仿真冷启动（targetRelativeImprovement 0.2）走到过，那里 publication 依约
+    // 仍被阻塞（publication.execution_not_live）。
+    const goal = mission ? mission.goal : studyGoal(`优化 ${family} GPU 算子 run.py 的 run(inputs)，FP32，shape=32x256，latency p50 相对 baseline 提升至少 99.9999%，通过 4/4 Correctness 和 Full Benchmark。只修改 run.py 中的实现，不改 reference/get_test_cases/get_benchmark_inputs，不改测试矩阵；禁止本地跑测试、安装依赖、使用网络、修改工作区外文件。候选必须是有界真实 Diff，立即完成一个小优化（例如消除冗余 copy），由系统统一 GPU 队列验证。后续轮次根据真实反馈尝试另一个不同 Diff，不能只给分析。`);
+    const created = await request('/api/missions', { projectId: project.id,
+      title: mission ? mission.title : `${family} generic GPU iteration`, operator: missionOperator, goal,
+      hardware: ['local-shared-gpu'], implementation: implementationLanguage, metric: 'latency p50', testMatrix: matrix, missionBudgetMs: limit,
+      objective: mission ? localCoreObjective(mission)
+        : { mode: 'threshold', metric: 'latency p50', direction: 'minimize', targetRelativeImprovement: 0.999999 } });
     missionId = created.state.activeMissionId;
     // The immutable evidence identity of this family's Mission (see above): it is
     // never cleared, not even by the confirmed early stop.
@@ -559,8 +786,8 @@ const findRetainedAudit = async ({ auditDir, missionId, roundId, sourceRunId }) 
     // The expected Mission set is fixed when the Mission is created: only runs
     // bound to one of these Missions may ever contribute model evidence.
     if (isNonBlank(familyMissionId)) expectedMissionIds.add(familyMissionId);
-    await request('/api/actions/start-benchmark', { purpose: 'baseline', baselineKind: 'naive_v0', runPy: source, operator: `generic_${family}`, matrix, timeoutSeconds: 120,
-      baselineSource: { authority: 'generated', kind: 'naive_v0', type: 'naive_v0', repository: 'mission-workspace', commit: `gpu-${family}-v0`, path: 'run.py', operator: `generic_${family}`, expandedSingleFile: true, basedOn: 'v0' } });
+    await request('/api/actions/start-benchmark', { purpose: 'baseline', baselineKind: 'naive_v0', runPy: source, operator: missionOperator, matrix, timeoutSeconds: 120,
+      baselineSource: { authority: 'generated', kind: 'naive_v0', type: 'naive_v0', repository: 'mission-workspace', commit: `gpu-${family}-v0`, path: 'run.py', operator: missionOperator, expandedSingleFile: true, basedOn: 'v0' } });
     let state;
     const baselineDeadline = Date.now() + 150_000;
     while (Date.now() < baselineDeadline) {
@@ -571,6 +798,13 @@ const findRetainedAudit = async ({ auditDir, missionId, roundId, sourceRunId }) 
       await sleep(500);
     }
     assert.equal(state.baseline?.status, 'complete', 'Baseline stalled: ' + JSON.stringify(state.benchmark));
+    // The Mission's own settled naive-v0 measurement. Retained verbatim (and left
+    // null when the production baseline did not report one) so the §15.2 verdict
+    // compares the candidate against the same number the Gate did, and reports
+    // "not measured" rather than inventing a zero.
+    const baselineEvidence = state.baseline?.evidence || null;
+    localCoreBaselines.push({ family, evidence: baselineEvidence ? structuredClone(baselineEvidence) : null });
+    localCoreBaselineValue = baselineEvidence?.value ?? null;
     // Record the target the real runner actually probed, not a declaration.
     const observedTarget = state.iterationStats?.resolvedTarget || null;
     if (observedTarget) familyTargets.push({ family, ...structuredClone(observedTarget) });
@@ -599,6 +833,10 @@ const findRetainedAudit = async ({ auditDir, missionId, roundId, sourceRunId }) 
     const writesAtStart = writes.length;
     const deadline = Date.now() + limit;
     let commandRecoveryStartedAt = null;
+    // The settled production decision for this Mission's first Candidate, captured
+    // from the live projection at the moment the observer loop left (§15.2). Null
+    // unless G-LOCAL-CORE actually observed one; the verdict never infers it.
+    let localCoreSettlement = null;
     let completed = [];
     let tasks = [];
     let progress = '';
@@ -624,6 +862,20 @@ const findRetainedAudit = async ({ auditDir, missionId, roundId, sourceRunId }) 
         ? (candidateSourceRunIdOf(firstVerifiedTask) || firstSourceRound?.runId || null) : null;
       const continuedRound = Boolean(state.agent?.runId && firstProducingRunId && state.agent.runId !== firstProducingRunId);
       const enoughRounds = desiredTasks < 2 || (Boolean(firstSourceRound) && continuedRound);
+      // G-LOCAL-CORE: the unit of this gate is one settled Candidate per Mission.
+      // The Mission's target is reachable, so reaching it ends the Mission after a
+      // single round — waiting for a second completed Candidate (or for the
+      // rollback that only an unmet target produces) would time out on precisely
+      // the Missions the gate exists to observe.
+      if (localCore && completed.length >= 1) {
+        const settledReview = localCoreSettledReview(state, completed);
+        if (settledReview) {
+          localCoreSettlement = { settlement: settledReview, observedAt: new Date().toISOString(),
+            round: state.iterationStats?.round ?? null, loopStatus: state.iterationStats?.loopStatus ?? null };
+          loopBroke = true;
+          break;
+        }
+      }
       // Observation-ready, not "created this round": the production collector
       // reports `existing > 0` when the round's inspection idempotently matched an
       // already-durable record, which is exactly as observable as a new one. The
@@ -637,10 +889,23 @@ const findRetainedAudit = async ({ auditDir, missionId, roundId, sourceRunId }) 
       // second Candidate. Only accept that terminal with a recorded budget reason
       // AND confirmed resource release; needs_human alone is never enough.
       const budget = budgetTerminalEvidence(state, { missionId: familyMissionId, runId: state.agent?.runId ?? null });
-      const safeBudgetTerminal = desiredTasks >= 2 && budget.safe && Boolean(firstSourceRound) && continuedRound
-        && completed.length >= 1
-        && ((state.iterationStats?.experienceCollection?.recorded || 0)
-          + (state.iterationStats?.experienceCollection?.existing || 0) > 0);
+      const budgetReady = desiredTasks >= 2 && budget.safe && Boolean(firstSourceRound) && continuedRound
+        && completed.length >= 1;
+      // A later cancelled/failed test can replace the collection projection with
+      // skipped/zero after this completed candidate's experience was persisted.
+      // Only a fresh repository read bound to that exact task may recover it.
+      // The normal positive-counter fast path above still stops before extra I/O.
+      let durableCandidateExperience = false;
+      if (!localCore && (budgetReady || (completed.length >= desiredTasks && enoughRounds))) {
+        const persisted = (await request(`/api/projects/${project.id}/experiences`)).experiences;
+        durableCandidateExperience = hasDurableCandidateExperience({ experiences: persisted,
+          task: firstVerifiedTask, missionId: familyMissionId, projectId: project.id });
+      }
+      if (!localCore && completed.length >= desiredTasks && enoughRounds && durableCandidateExperience) {
+        loopBroke = true;
+        break;
+      }
+      const safeBudgetTerminal = budgetReady && durableCandidateExperience;
       if (safeBudgetTerminal) {
         budgetTerminalAccepted = true;
         acceptedBudgetEvidence = budget;
@@ -665,6 +930,15 @@ const findRetainedAudit = async ({ auditDir, missionId, roundId, sourceRunId }) 
         }));
       }
       commandRecoveryStartedAt = null;
+      // A dead Runtime must abort the observer loop in both launch modes. In
+      // production-entry mode this process has no child handle, so liveness comes
+      // from the official entry's own PID record instead of a `child` event.
+      if (launchMode === 'production-entry') {
+        const entryPid = Number(productionEntry?.readRuntimePid() || 0);
+        if (!Number.isInteger(entryPid) || entryPid <= 0 || !isProcessAlive(entryPid)) {
+          exit = { code: null, signal: 'production-runtime-exited', pid: entryPid || null };
+        }
+      }
       if (exit) throw new Error('Runtime exited: ' + JSON.stringify(exit));
       await sleep(1000);
     }
@@ -702,14 +976,136 @@ const findRetainedAudit = async ({ auditDir, missionId, roundId, sourceRunId }) 
     // binding identity for the retained-audit lookup, the continuation/condition
     // verification, the study audit and the summary below.
     missionId = null;
-    assert.ok(completed.length >= (budgetTerminalAccepted ? 1 : desiredTasks), 'Insufficient completed real Candidate tasks');
+    assert.ok(completed.length >= (localCore ? 1 : budgetTerminalAccepted ? 1 : desiredTasks),
+      'Insufficient completed real Candidate tasks');
     assert.equal(writes.length, writesAtStart, 'Harness must not drive automatic iterations');
     const experiences = (await request(`/api/projects/${project.id}/experiences`)).experiences;
+    if (!localCore) assert.ok(hasDurableCandidateExperience({ experiences, task: orderCompleted(completed)[0],
+      missionId: familyMissionId, projectId: project.id }),
+    'Completed candidate has no uniquely bound durable execution experience');
     let sourceRound = null;
     let candidateSourceRunId = null;
     let rollbackEvents = [];
     let continuationAudit = null;
-    if (desiredTasks >= 2) {
+    // Violated evidence bindings for THIS Mission. The default set asserts on the
+    // first violation (unchanged behavior); G-LOCAL-CORE reports them so one
+    // Mission's broken binding is one Mission's outcome instead of the whole set's.
+    const bindingConflicts = [];
+    // G-LOCAL-CORE settles the Mission on its first Candidate. The two-round
+    // continuation block below is the default set's control-flow contract (an
+    // unmet target, an archived round, a clean rollback and the next round's
+    // pre-send audit); it is not this gate's contract and an adopted round cannot
+    // satisfy it. This branch therefore reads the production decision the Gate
+    // itself recorded and cross-checks every identity around it, instead of
+    // asserting a rollback that a reached target never makes.
+    if (localCore) {
+      const ordered = orderCompleted(completed);
+      assert.ok(ordered.length >= 1, 'no completed real Candidate task to bind the G-LOCAL-CORE verdict to');
+      // Bind to the Candidate the production record actually names, and only fall
+      // back to the earliest completed one when no record named any. Binding to
+      // "the first completed task" would attribute a second, concurrently finished
+      // Candidate's settlement to the first one.
+      const review = preStopState.decisionReview || null;
+      const reviewCandidateId = isNonBlank(review?.candidateId) ? review.candidateId : null;
+      const settledTask = ordered.find((task) => task.payload?.candidate?.id === reviewCandidateId) || ordered[0];
+      const settledDigest = candidateDigestOf(settledTask);
+      assert.ok(settledDigest, 'the settled G-LOCAL-CORE Candidate has no digest to bind');
+      // The round archive is NOT this path's authority. A round is archived by the
+      // next round's `resetMissionRunState`, and a reached target ends the Mission
+      // with no next round — so an adopted Mission has an empty `runHistory` by
+      // construction. Requiring an archive here would fail exactly the Missions
+      // this gate exists to observe. The authority is the production Gate's own
+      // recorded evidence binding, which names the Candidate by id, digest, Mission
+      // and source run: the same identity triple the Gate itself judged.
+      const gate = review?.gate || null;
+      const binding = gate?.decision?.binding || null;
+      const archived = archivedRoundsForTask(preStopState, settledTask);
+      sourceRound = archived[0] || null;
+      candidateSourceRunId = candidateSourceRunIdOf(settledTask) || sourceRound?.candidateSourceRunId
+        || sourceRound?.roundFacts?.previous?.candidateSourceRunId || preStopState.agent?.runId || null;
+      rollbackEvents = (preStopState.runtimeEvents || []).filter((event) => event.type === 'workflow.round_rolled_back');
+      // What the production record actually said, retained verbatim so a report can
+      // show the binding instead of asserting it happened.
+      const localCoreBinding = {
+        digest: settledDigest,
+        observedAt: new Date().toISOString(),
+        // Whether this Mission DID archive a round, so a reader is never left
+        // guessing whether a missing roundId means "not archived" or "not read".
+        roundArchived: archived.length > 0,
+        roundId: sourceRound?.roundId || null,
+        settlementObservedLive: Boolean(localCoreSettlement?.settlement),
+        reviewStatus: review?.status || null,
+        reviewCandidateId,
+        resolutionOutcome: review?.resolution?.outcome || null,
+        recommendation: review?.recommendation || null,
+        appliedCandidateId: preStopState.appliedCandidateId || null,
+        benchmarkCandidateDigest: preStopState.benchmark?.candidate?.digest || null,
+        sourceRunId: preStopState.agent?.runId || null,
+        gateResult: gate?.result || null,
+        gatePassed: gate?.passed ?? null,
+        adoptionStatus: gate?.decision?.adoption?.status || null,
+        progressStatus: gate?.decision?.progress?.status || null,
+        // The Gate's own candidate identity, as the production Gate recorded it.
+        gateBinding: binding ? {
+          missionId: binding.missionId || null, candidateId: binding.candidateId || null,
+          candidateDigest: binding.candidateDigest || null, sourceRunId: binding.sourceRunId || null,
+        } : null,
+      };
+      localCoreBindings.push({ family, ...localCoreBinding });
+      // Only genuine mismatches are conflicts. An ABSENT decision is not one — the
+      // §15.2 verdict already answers "no production decision" as an unproven
+      // Candidate (`candidate_decision_missing`), and turning that absence into a
+      // binding conflict here would report two different things as one.
+      if (reviewCandidateId && reviewCandidateId !== settledTask.payload?.candidate?.id) {
+        bindingConflicts.push('settlement_names_another_candidate');
+      }
+      if (localCoreBinding.resolutionOutcome && !LOCAL_CORE_RESOLUTIONS.includes(localCoreBinding.resolutionOutcome)) {
+        bindingConflicts.push('settlement_resolution_not_terminal');
+      }
+      if (localCoreBinding.benchmarkCandidateDigest
+        && !sameDigest(localCoreBinding.benchmarkCandidateDigest, settledDigest)) {
+        bindingConflicts.push('settlement_benchmark_names_another_candidate');
+      }
+      if (localCoreBinding.appliedCandidateId && reviewCandidateId
+        && localCoreBinding.appliedCandidateId !== reviewCandidateId) {
+        bindingConflicts.push('settlement_applied_another_candidate');
+      }
+      // A Gate record that judged a different Candidate, or a different Mission,
+      // cannot be read as this Candidate's decision.
+      if (binding?.candidateDigest && !sameDigest(binding.candidateDigest, settledDigest)) {
+        bindingConflicts.push('gate_bound_another_candidate_digest');
+      }
+      if (binding?.missionId && binding.missionId !== familyMissionId) {
+        bindingConflicts.push('gate_bound_another_mission');
+      }
+      // The settlement the observer loop watched is cross-checked against the
+      // production record, never trusted: a live observation that disagrees is a
+      // real inconsistency, reported instead of resolved in either direction.
+      const observed = localCoreSettlement?.settlement || null;
+      if (observed) {
+        if (!sameDigest(observed.candidateDigest, settledDigest)) {
+          bindingConflicts.push('settlement_observed_another_candidate');
+        }
+        if (observed.resolutionOutcome !== localCoreBinding.resolutionOutcome) {
+          bindingConflicts.push('settlement_outcome_disagrees_with_record');
+        }
+        if (observed.adoptionStatus && localCoreBinding.adoptionStatus
+          && observed.adoptionStatus !== localCoreBinding.adoptionStatus) {
+          bindingConflicts.push('settlement_adoption_disagrees_with_record');
+        }
+      }
+      // When a round archive does exist (a Mission that did start another round),
+      // it must agree. It is a cross-check, never a requirement.
+      if (sourceRound) {
+        if (!sameDigest(sourceRound.candidateDigest, settledDigest)) {
+          bindingConflicts.push('archive_names_another_candidate');
+        }
+        const archivedOutcome = sourceRound.decisionReview?.resolution?.outcome || null;
+        if (archivedOutcome && archivedOutcome !== localCoreBinding.resolutionOutcome) {
+          bindingConflicts.push('settlement_outcome_disagrees_with_archive');
+        }
+      }
+    } else if (desiredTasks >= 2) {
       const ordered = orderCompleted(completed);
       const verifiedTask = ordered[0];
       assert.ok(verifiedTask, 'no completed real Candidate task to bind the continuation audit to');
@@ -784,30 +1180,66 @@ const findRetainedAudit = async ({ auditDir, missionId, roundId, sourceRunId }) 
         assert.ok(budgetTerminalAccepted, `no retained pre-send audit for the actual continuation round ${targetRoundId}`);
       }
     }
+    // The evidence binding every Candidate must satisfy. Collected rather than
+    // asserted here so the same rule can be enforced (default set) or reported
+    // per Mission (G-LOCAL-CORE) without two copies of it drifting apart.
     for (const task of completed) {
-      assert.equal(task.resourceRelease.confirmed, true);
-      assert.equal(task.result.environment.source, 'local-shared-gpu');
-      assert.equal(task.result.environment.publishable, false);
-      assert.equal(task.payload.candidate.digest, task.result.environment.candidateDigest);
-      assert.ok(task.result.benchmark.every((row) => row.correctness.passed));
-      assert.deepEqual(task.result.benchmark.map((row) => row.profile), ['primary', 'small']);
-      assert.ok(task.payload.packageDigest && task.payload.admissionId);
+      const where = String(task.taskId || task.id || 'candidate');
+      if (task.resourceRelease?.confirmed !== true) bindingConflicts.push(`resource_release_unconfirmed:${where}`);
+      if (task.result?.environment?.source !== 'local-shared-gpu') bindingConflicts.push(`environment_not_local_shared_gpu:${where}`);
+      if (task.result?.environment?.publishable !== false) bindingConflicts.push(`evidence_marked_publishable:${where}`);
+      if (task.payload?.candidate?.digest !== task.result?.environment?.candidateDigest) bindingConflicts.push(`candidate_digest_mismatch:${where}`);
+      if (!(task.result?.benchmark || []).every((row) => row.correctness?.passed)) bindingConflicts.push(`correctness_not_passed:${where}`);
+      const profiles = (task.result?.benchmark || []).map((row) => row.profile);
+      if (JSON.stringify(profiles) !== JSON.stringify(['primary', 'small'])) bindingConflicts.push(`profiles_incomplete:${where}`);
+      if (!task.payload?.packageDigest || !task.payload?.admissionId) bindingConflicts.push(`package_identity_missing:${where}`);
     }
-    assert.equal(new Set(completed.map((task) => task.payload.candidate.digest)).size, completed.length);
+    if (new Set(completed.map((task) => task.payload.candidate.digest)).size !== completed.length) {
+      bindingConflicts.push('duplicate_candidate_digest');
+    }
+    // The default set keeps its original behavior exactly: the first violated
+    // binding fails the invocation.
+    if (!localCore) assert.deepEqual(bindingConflicts, [], 'Candidate evidence binding violated: ' + bindingConflicts.join(', '));
     assert.ok(experiences?.some((item) => item.source === 'execution' && item.verification.publishable === false), 'No trusted experience observation');
-    const familyOutcome = evaluateFamilyOutcome({
-      desiredTasks, completedTasks: completed,
-      // Only the evidence object from budgetTerminalEvidence() may mark a safe
-      // terminal; a bare flag can never be promoted to budget_terminal.
-      budgetTerminal: acceptedBudgetEvidence,
-      continuationAudit, rollbackEvents,
-    });
+    const localCoreVerdict = localCore ? evaluateLocalCoreMission({
+      missionId: familyMissionId,
+      headroom: mission?.headroom || null,
+      completedTasks: completed,
+      decisions: localCoreDecisionsFor(preStopState, completed, localCoreSettlement?.settlement || null),
+      baselinePrimaryValue: localCoreBaselineValue,
+      stopConfirmed: stopReceipt.confirmed === true,
+      bindingConflicts,
+    }) : null;
+    const familyOutcome = localCore
+      ? {
+        // The gate's own verdict, mapped onto the attempt outcome vocabulary so
+        // `combineAttemptOutcome` keeps working unmodified. Every outcome except
+        // `failure` means the Mission settled with a fully-correct Candidate and a
+        // confirmed release; which of them it was is carried by `localCore`.
+        outcome: localCoreVerdict.outcome === 'failure' ? 'failure' : 'full_success',
+        fullSuccess: localCoreVerdict.outcome !== 'failure',
+        reasons: localCoreVerdict.reasons,
+      }
+      : evaluateFamilyOutcome({
+        desiredTasks, completedTasks: completed,
+        // Only the evidence object from budgetTerminalEvidence() may mark a safe
+        // terminal; a bare flag can never be promoted to budget_terminal.
+        budgetTerminal: acceptedBudgetEvidence,
+        continuationAudit, rollbackEvents,
+      });
     const budgetEvidence = acceptedBudgetEvidence;
     summaries.push({
       family, missionId: familyMissionId, firstRun, sourceRunId: candidateSourceRunId, sourceRoundId: sourceRound?.roundId || null,
       sourceRoundTargetRoundId: sourceRound?.roundFacts?.target?.roundId || null,
       firstRoundOutcome: sourceRound?.decisionReview?.resolution?.outcome || null,
       outcome: familyOutcome.outcome, fullSuccess: familyOutcome.fullSuccess, outcomeReasons: familyOutcome.reasons,
+      // G-LOCAL-CORE verdict (§15.2/§15.4) and its raw inputs, verbatim. Null for
+      // the default set, whose contract is unchanged.
+      localCore: localCoreVerdict,
+      localCoreSettlement: localCoreSettlement || null,
+      localCoreBinding: localCoreBindings.at(-1) || null,
+      localCoreBaseline: localCoreBaselines.at(-1) || null,
+      bindingConflicts,
       budgetTerminalAccepted, budgetTerminalEvidence: budgetEvidence,
       // The real production stop receipt, requested as soon as the observer loop
       // left (§S1). Retained here AND in cleanup.stopReceipts even when a later
@@ -849,8 +1281,14 @@ finally {
     missionId = null;
   }
   // Preserve the entire disposable acceptance project and receipts for audit.
-  if (!exit && runtimeSpawned) child.kill();
-  if (runtimeSpawned) await Promise.race([new Promise((resolve) => child.once('exit', resolve)), sleep(3000)]);
+  // In production-entry mode the Runtime is the official entry's own detached
+  // child, so it is stopped the way the TUI stops it; this process never owned it.
+  if (launchMode === 'production-entry') {
+    if (runtimeSpawned) await productionEntry.stopProductionRuntime().catch(() => {});
+  } else {
+    if (!exit && runtimeSpawned) child.kill();
+    if (runtimeSpawned) await Promise.race([new Promise((resolve) => child.once('exit', resolve)), sleep(3000)]);
+  }
   // Physical final records: a run begun between the last poll and teardown is
   // still enumerated here (safe filenames, current attempt runRoot only). The
   // sweep rebuilds from the latest reads, so a vanished file or an enumeration
@@ -944,6 +1382,9 @@ finally {
       missionId: item.missionId, firstRun: item.firstRun, sourceRunId: item.sourceRunId,
       sourceRoundId: item.sourceRoundId, continuedRun: item.continuedRun,
       budgetTerminalAccepted: item.budgetTerminalAccepted, completedCandidates: item.completed.length,
+      // The §15.2 verdict, when this invocation is a G-LOCAL-CORE one. The
+      // attempt-level `outcome` above stays the attempt vocabulary.
+      localCoreOutcome: item.localCore?.outcome ?? null,
     })),
     failure: failure ? { message: failure.message, code: failure.code || null } : null,
     // Explicit study provenance: the condition, the fixed snapshot identity and the
@@ -998,6 +1439,16 @@ finally {
       snapshot: { path: studySnapshotPath, ...studySnapshotIdentityValue },
       imports: summaries.map((item) => ({ family: item.family, import: item.study?.import ?? null })),
     } : null,
+    // The §15.2 roll-up for a G-LOCAL-CORE invocation: each threshold as its own
+    // count, so no single number can stand in for the others. The Mission target
+    // being reachable here means an adopted round is a normal result, and the
+    // report says so instead of inferring it from the attempt outcome.
+    ...(localCore ? {
+      missionSet,
+      localCoreMissions: families,
+      localCoreBatch: summarizeLocalCoreBatch(summaries.map((item) => (
+        item.localCore ? { ...item.localCore, family: item.family } : null))),
+    } : {}),
     // Teardown evidence retained in every branch (success/budget_terminal/
     // failure/timeout), separate from workflow writes.
     stopReceipts: familyStopReceipts,

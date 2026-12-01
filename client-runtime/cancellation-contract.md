@@ -8,7 +8,8 @@ projection. No filesystem, clock, process, provider or persistence effects.
   the new field retain their terminal-status contract. New adapters must provide
   explicit release evidence.
 - `pendingMissionResources(state)`: active main Agent, Research, Baseline
-  Materializer and Operator Test as `{ kind, id, snapshot }`.
+  Materializer and Operator Tests, including immutable `candidateRuns` records,
+  as `{ kind, id, snapshot }`. Duplicate kind/id owners are returned once.
 - `reconcileResourceRelease(state)`: updates a loaded snapshot’s release summary
   from matching kind/id records and returns `{ state, changed }`; no I/O.
 - `resourceReleaseBarrier(state)`: the unresolved Mission release summary or

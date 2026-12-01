@@ -1,3 +1,6 @@
+import { canonicalJson, contentDigest } from '../execution-package-contract.mjs';
+import { metaxArchitectureMatchesProbe } from '../operator-test-evidence.mjs';
+
 const fail = (code) => ({ verified: false, code });
 const digest = (value) => {
   if (typeof value !== 'string') return null;
@@ -9,17 +12,20 @@ const prefixed = (value) => {
   return raw ? `sha256:${raw}` : null;
 };
 
+// Match experience-contract's hardware spelling, without device aliases.
+const hardwareIdentity = value => typeof value === 'string' ? value.trim().toLowerCase() : null;
+
 // Warm the same trusted resolver used by verifyAdmission, outside the short
 // collection timer. This grants no evidence authority and accepts no stale value.
 export const createSharedGpuExperiencePreflight = ({ environmentResolver, environmentId }) => {
   if (typeof environmentResolver?.resolve !== 'function' || typeof environmentId !== 'string' || !environmentId) {
     throw new TypeError('Shared-GPU experience preflight requires a trusted resolver and environment id');
   }
-  return async ({ observation, signal }) => {
+  return async ({ observation, signal, deadline }) => {
     if (signal?.aborted) throw signal.reason;
     const expected = digest(observation?.environmentDigest);
     if (!expected) throw Object.assign(new Error('Observation has no bound environment digest'), { code: 'PACKAGE_ENVIRONMENT_CHANGED', status: 409 });
-    const environment = await environmentResolver.resolve(environmentId, { refresh: true });
+    const environment = await environmentResolver.resolve(environmentId, { refresh: false, signal, deadline });
     if (signal?.aborted) throw signal.reason;
     if (environment?.id !== environmentId || digest(environment?.digest) !== expected) {
       throw Object.assign(new Error('Bound observation environment changed during preflight'), { code: 'PACKAGE_ENVIRONMENT_CHANGED', status: 409 });
@@ -34,6 +40,8 @@ const normalizedEvidence = (value) => {
   // but an explicit false is a conflict and must be rejected.
   if (value.liveHardware === false) return null;
   const result = { ...value };
+  result.hardware = hardwareIdentity(value.hardware);
+  if (!result.hardware) return null;
   for (const key of ['patchDigest', 'packageDigest', 'environmentDigest', 'acceptanceDigest']) {
     const normalized = digest(value[key]);
     if (!normalized) return null;
@@ -164,16 +172,37 @@ const rejectFailedObservation = ({ benchmark, result, evidence }) => {
  * Worker flags are ignored: the package admission and the persisted result
  * binding are the only authorities that can produce a verified receipt.
  */
-export const createSharedGpuExperienceVerifier = ({ executionPackageStore, packageAdapter, readTask, now = () => Date.now() } = {}) => {
+const createPackageExperienceVerifier = ({ executionPackageStore, packageAdapter, readTask, now = () => Date.now() } = {}, metax = false) => {
   if (typeof executionPackageStore?.verifyAdmission !== 'function') throw new TypeError('executionPackageStore.verifyAdmission is required');
   if (typeof packageAdapter?.verifyPreparedArtifact !== 'function') throw new TypeError('packageAdapter.verifyPreparedArtifact is required');
+  const recordedVerification = typeof executionPackageStore.verifyRecordedExecution === 'function';
   return async ({ state, mission, observation, signal }) => {
     if (signal?.aborted) throw signal.reason;
     const evidence = observation?.evidence;
     const benchmark = state?.benchmark;
     const result = benchmark?.result;
     const packageBinding = result?.executionPackage || benchmark?.executionPackage;
-    if (!packageBinding || evidence?.executionMode !== 'gpu' || evidence.hardware !== 'nvidia-gpu') return fail('EXECUTION_PACKAGE_EVIDENCE_UNAVAILABLE');
+    if (!packageBinding || evidence?.executionMode !== 'gpu' || hardwareIdentity(evidence.hardware) !== (metax ? 'c500' : 'nvidia-gpu')) return fail('EXECUTION_PACKAGE_EVIDENCE_UNAVAILABLE');
+    if (metax) {
+      // Keep the C500 producer identity; do not relabel it as NVIDIA. Failed
+      // observations are unsupported until their independent receipt is wired.
+      const environment = result?.environment, probe = environment?.targetProbe;
+      if (typeof readTask !== 'function' || benchmark.purpose !== 'candidate'
+        || result?.status !== 'completed' || result.publishable !== false
+        || benchmark.resourceRelease?.confirmed !== true || evidence.outcome !== 'passed'
+        || evidence.operation !== 'test' || evidence.liveHardware !== true
+        || environment?.source !== 'metax-c500' || environment.hardware !== 'C500'
+        || environment.executionMode !== 'gpu' || environment.liveHardware !== true
+        || environment.publishable !== false || probe?.testDouble === true
+        || !probe?.deviceName || !probe?.versions?.driver || !probe?.versions?.maca
+        || result.correctness?.status !== 'passed' || result.correctness.passed !== true
+        || !Array.isArray(result.benchmark) || !result.benchmark.length
+        || !sameValue(packageBinding.target, { platform: 'metax-maca', device: 'gpu' })
+        || packageBinding.adapter?.id !== 'python-metax-c500' || packageBinding.adapter.version !== '1') {
+        return fail('EXECUTION_PACKAGE_EVIDENCE_UNAVAILABLE');
+      }
+      if (!metaxArchitectureMatchesProbe(environment, evidence)) return fail('EXECUTION_PACKAGE_EVIDENCE_MISMATCH');
+    }
     if (state.activeMissionId !== mission?.id || evidence.missionId !== mission?.id) return fail('ROUND_EXPERIENCE_EVIDENCE_CONFLICT');
     // Legacy success and strict failure are explicit, mutually exclusive paths. Any
     // failed claim selects the strict path so a contradictory status can never be
@@ -201,7 +230,9 @@ export const createSharedGpuExperienceVerifier = ({ executionPackageStore, packa
       || packageBinding.acceptanceDigest !== prefixed(evidence.acceptanceDigest)) return fail('EXECUTION_PACKAGE_BINDING_MISMATCH');
     if (packageBinding.workspaceId !== (mission.workspaceId || mission.id)) return fail('EXECUTION_PACKAGE_WORKSPACE_MISMATCH');
     if (!packageBinding.admissionId || !packageBinding.preparedArtifactDigest) return fail('EXECUTION_PACKAGE_ADMISSION_MISSING');
-    const request = {
+    let recordedTask = null, completeResultSource = null;
+    if (recordedVerification && typeof readTask !== 'function') return fail('EXECUTION_PACKAGE_QUEUE_UNAVAILABLE');
+    const request = recordedVerification ? null : {
       packageDigest: packageBinding.packageDigest,
       admissionId: packageBinding.admissionId,
       missionId: mission.id,
@@ -225,6 +256,7 @@ export const createSharedGpuExperienceVerifier = ({ executionPackageStore, packa
       let task;
       try { task = await readTask(benchmark.testTaskId); } catch { return fail('EXECUTION_PACKAGE_QUEUE_UNAVAILABLE'); }
       if (!task || task.taskId !== benchmark.testTaskId || task.status !== 'failed' || task.resourceRelease?.confirmed !== true) return fail('EXECUTION_PACKAGE_QUEUE_NOT_TERMINAL');
+      recordedTask = task;
       const queued = task.result;
       const payload = task.payload;
       const expectedWorkspaceId = mission.workspaceId || mission.id;
@@ -260,22 +292,87 @@ export const createSharedGpuExperienceVerifier = ({ executionPackageStore, packa
       try { task = await readTask(benchmark.testTaskId); } catch { return fail('EXECUTION_PACKAGE_QUEUE_UNAVAILABLE'); }
       if (!task || task.taskId !== benchmark.testTaskId || task.status !== 'completed' || task.resourceRelease?.confirmed !== true) return fail('EXECUTION_PACKAGE_QUEUE_NOT_TERMINAL');
       if (!task.result?.experienceEvidence || !sameEvidence(task.result.experienceEvidence, evidence)) return fail('EXECUTION_PACKAGE_QUEUE_RESULT_MISMATCH');
+      recordedTask = task;
+      if (metax || recordedVerification) {
+        const payload = task.payload;
+        const projectedQueueResult = structuredClone(task.result);
+        // Production adds this one host-owned field from the immutable queue
+        // payload. Verify that projection explicitly; preserve every raw field.
+        if (Object.hasOwn(payload || {}, 'semanticBinding')) {
+          if ((Object.hasOwn(task.result, 'semanticBinding') && !sameValue(task.result.semanticBinding, payload.semanticBinding))
+            || payload.semanticBinding?.semanticDigest !== mission.semanticSnapshot?.digest) return fail('EXECUTION_PACKAGE_QUEUE_RESULT_MISMATCH');
+          projectedQueueResult.semanticBinding = structuredClone(payload.semanticBinding);
+        }
+        if (!payload || payload.missionId !== mission.id || payload.workspaceId !== packageBinding.workspaceId
+          || payload.requestId !== evidence.runId || payload.purpose !== 'candidate'
+          || payload.candidate?.id !== evidence.candidateId || prefixed(payload.candidate?.digest) !== prefixed(evidence.patchDigest)
+          || payload.admissionId !== packageBinding.admissionId
+          || prefixed(payload.preparedArtifactDigest) !== prefixed(packageBinding.preparedArtifactDigest)
+          || !['packageDigest', 'environmentDigest', 'acceptanceDigest'].every(key => prefixed(payload[key]) === prefixed(packageBinding[key]))
+          || !['target', 'build', 'adapter'].every(key => sameValue(payload[key], packageBinding[key]))
+          || !sameValue(projectedQueueResult, result)) return fail('EXECUTION_PACKAGE_QUEUE_RESULT_MISMATCH');
+        completeResultSource={taskId:task.taskId,resultDigest:contentDigest(canonicalJson(result))};
+      }
     }
     let verified;
-    try { verified = await executionPackageStore.verifyAdmission(request); }
-    catch { return fail('EXECUTION_PACKAGE_ADMISSION_INVALID'); }
+    try { verified = recordedVerification
+      ? await executionPackageStore.verifyRecordedExecution({ task: recordedTask })
+      : await executionPackageStore.verifyAdmission(request); }
+    catch (error) { return fail(recordedVerification && error?.code === 'PACKAGE_RECORDED_ENVIRONMENT_UNAVAILABLE'
+      ? error.code : 'EXECUTION_PACKAGE_ADMISSION_INVALID'); }
     if (signal?.aborted) throw signal.reason;
     if (packageBinding.preparedArtifactDigest !== verified.admission?.preparedArtifactDigest) return fail('EXECUTION_PACKAGE_ARTIFACT_BINDING_MISMATCH');
-    const artifact = await packageAdapter.verifyPreparedArtifact({
-      manifest: verified.manifest, environment: verified.environment,
-      preparedArtifactDigest: verified.admission.preparedArtifactDigest,
-    });
-    if (artifact?.valid !== true) return fail('EXECUTION_PACKAGE_ARTIFACT_INVALID');
+    if (metax) {
+      // Result and queue mirrors cannot add or rewrite a label absent from the
+      // independently verified original admission probe. Legacy absence stays absent.
+      const originalProbe = plainObject(verified.environment?.observed) ? verified.environment.observed : null;
+      const resultProbe = result.environment.targetProbe;
+      for (const key of ['architecture', 'architectureObservation']) {
+        const originallyPresent = originalProbe !== null && Object.hasOwn(originalProbe, key);
+        if (originallyPresent !== Object.hasOwn(resultProbe, key)
+          || (originallyPresent && !sameValue(originalProbe[key], resultProbe[key]))) {
+          return fail('EXECUTION_PACKAGE_EVIDENCE_MISMATCH');
+        }
+      }
+    }
+    // The recorded port already rechecks the same adapter/artifact against the
+    // protected original environment. Legacy ports retain their current checks.
+    if (!recordedVerification) {
+      const artifact = await packageAdapter.verifyPreparedArtifact({
+        manifest: verified.manifest, environment: verified.environment,
+        preparedArtifactDigest: verified.admission.preparedArtifactDigest,
+      });
+      if (artifact?.valid !== true) return fail('EXECUTION_PACKAGE_ARTIFACT_INVALID');
+    }
+    // Optional original task conditions travel only with this trusted receipt.
+    // Full manifest/spec/evidence identities must agree; neither the current
+    // Mission's task nor a lookup scope supplies or repairs these facts.
+    let scopeSource;
+    if (plainObject(verified.testSpec) && plainObject(verified.manifest?.acceptance)) {
+      const acceptance = verified.manifest.acceptance;
+      try {
+        const packageDigest = contentDigest(canonicalJson(verified.manifest));
+        if (packageDigest !== prefixed(evidence.packageDigest)
+          || acceptance.digest !== prefixed(evidence.acceptanceDigest)
+          || !prefixed(acceptance.semanticDigest) || acceptance.semanticDigest !== prefixed(acceptance.semanticDigest)
+          || contentDigest(canonicalJson(verified.testSpec)) !== acceptance.testSpecDigest) return fail('EXECUTION_PACKAGE_SCOPE_CONFLICT');
+        const semantic = recordedTask?.payload?.semanticBinding;
+        if (semantic != null && (semantic.semanticDigest !== acceptance.semanticDigest
+          || semantic.testSpecDigest !== acceptance.testSpecDigest)) return fail('EXECUTION_PACKAGE_SCOPE_CONFLICT');
+        scopeSource = { evidence: structuredClone(evidence), packageDigest,
+          acceptance: structuredClone(acceptance), testSpec: structuredClone(verified.testSpec) };
+      } catch { return fail('EXECUTION_PACKAGE_SCOPE_CONFLICT'); }
+    }
     return {
       verified: true,
       evidence,
       summary: failedSummary
-        || `Trusted shared-GPU package admission ${packageBinding.admissionId} and prepared artifact were revalidated; development evidence remains non-publishable.`,
+        || `Trusted ${metax ? 'C500' : 'shared-GPU'} package admission ${packageBinding.admissionId} and prepared artifact were revalidated; development evidence remains non-publishable.`,
+      ...(scopeSource ? { scopeSource } : {}),
+      ...(completeResultSource ? { resultSource:completeResultSource } : {}),
     };
   };
 };
+
+export const createSharedGpuExperienceVerifier = input => createPackageExperienceVerifier(input);
+export const createMetaxC500ExperienceVerifier = input => createPackageExperienceVerifier(input, true);

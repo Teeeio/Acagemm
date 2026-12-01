@@ -82,6 +82,18 @@ assert.equal(submitted.profiler.enabled, false);
 command.apply(state, prepared.payload);
 assert.equal(state.benchmark.source.liveHardware, false);
 
+for (const matchingSource of [true, false]) for (const settled of [true, false]) {
+  const released = structuredClone(state);
+  released.agent = { ...released.agent, runId: 'completed-source', runtimeKind: 'claude-code', status: 'completed', resourceRelease: { confirmed: true, status: 'confirmed' } };
+  released.candidateEvaluations = [{ id: 'candidate-01', sourceRunId: matchingSource ? 'completed-source' : 'foreign-source' }];
+  applyOperatorTestSnapshot(released, { taskId: 't1', status: 'completed', completedAt: new Date().toISOString(), resourceRelease: { confirmed: true, status: 'confirmed' },
+    result: { environment: { source: 'cpu-e2e', liveHardware: false }, benchmark: [{ environment: 'CPU', value: 1, unit: 'us', settled, correctness: { passed: true, total: 24 } }] } });
+  assert.equal(released.agent.runtimeKind, matchingSource ? 'claude-code' : null, 'only the completed Agent owning an already-generated candidate retains provider provenance across baseline');
+  assert.equal(released.agent.runId, 'completed-source');
+  assert.equal(released.agent.resourceRelease.confirmed, true);
+  assert.equal(released.agent.currentAction.type, settled ? 'candidate.plan' : 'test.plan');
+}
+
 const ownerState = structuredClone(state);
 ownerState.agent = { ...ownerState.agent, runId: 'unconfirmed-owner', runtimeKind: 'codex-cli', status: 'cancel_requested', currentAction: null, resourceRelease: { confirmed: false, status: 'unconfirmed' } };
 ownerState.workflowRecovery.resourceRelease = { confirmed: false, status: 'pending', resources: [{ kind: 'agent', id: 'unconfirmed-owner', confirmed: false, status: 'pending' }] };
@@ -109,4 +121,35 @@ assert.equal(state.benchmark.status, 'cancelled');
 assert.equal(state.workflowRecovery.resourceRelease.confirmed, true);
 assert.equal(isInfrastructureTestFailure({ error: { role: 'oracle', category: 'correctness' } }), true);
 assert.equal(isInfrastructureTestFailure({ error: { role: 'candidate', category: 'correctness' } }), false);
+assert.equal(isInfrastructureTestFailure({ error: { code: 'OPERATOR_REFERENCE_CACHE_FAILURE', role: 'backend',
+  phase: 'correctness', message: 'self.stride(-1) must be 1 to view Float as Byte' } }), true,
+  'typed backend cache failures must never consume candidate repair attempts');
+// Real MSVC diagnostics include PyTorch thread-local-storage headers. Their
+// names (and candidate text) must not override the runner's typed provenance.
+for (const message of [
+  'Error building extension: include/c10/core/impl/HermeticPyObjectTLS.h\noperator.cu(86): error C3493',
+  'candidate raised: TLS handshake failure',
+]) assert.equal(isInfrastructureTestFailure({ error: {
+  code: 'OPERATOR_CANDIDATE_EXCEPTION', phase: 'correctness', role: 'candidate', message,
+} }), false);
+assert.equal(isInfrastructureTestFailure({ message: 'include/ATen/FuncTorchTLS.h: compiler error' }), false);
+assert.equal(isInfrastructureTestFailure({ message: 'TLS handshake failed' }), true);
+assert.equal(isInfrastructureTestFailure({ message: 'SSL certificate verify failed' }), true);
+assert.equal(isInfrastructureTestFailure({ error: { code: 'ECONNRESET', role: 'candidate' } }), true);
+assert.equal(isInfrastructureTestFailure({ error: { category: 'environment', role: 'candidate' } }), true);
+// 队列等待阶段的 deadline 意味着任务从未提交到后端：没有跑过任何东西，也就没有关于
+// 候选的观测。归为「候选失败」会把排队时间记成代码错误并消耗一次修复预算。
+assert.equal(
+  isInfrastructureTestFailure({ error: { code: 'OPERATOR_TEST_TASK_DEADLINE', category: 'timeout', phase: 'operator-test.waiting', role: 'queue' } }),
+  true,
+  'a deadline that expired before submission is not candidate evidence',
+);
+// 执行阶段的 deadline 相反：任务确实跑了并超出允许时间，是关于候选的真实观测，
+// 必须留在候选路径上（只是不能被叙述成 correctness 未通过）。
+assert.equal(
+  isInfrastructureTestFailure({ error: { code: 'LOCAL_C500_TASK_DEADLINE', category: 'timeout', phase: 'execution', role: 'backend' } }),
+  false,
+  'a deadline during execution is an observed candidate outcome, not infrastructure',
+);
+assert.equal(isInfrastructureTestFailure({ error: { code: 'CORRECTNESS_FAILED', category: 'correctness' } }), false);
 console.log('[generic-runtime-safety] CPU identity/oracle, no false live evidence, resource barriers and pre-dispatch budget shutdown passed');

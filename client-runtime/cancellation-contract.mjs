@@ -8,20 +8,45 @@ export const isResourceReleaseQuarantined = (release = {}) => Boolean(
   || ['quarantined', 'blocked'].includes(release?.status),
 );
 
+// A retirement is a permanent identity fence plus independent transport-absence
+// evidence. It never declares the original process tree released or completed.
+export const executionRetirementFor = (state = {}, runId) => (state.executionRetirements || []).find(item =>
+  item?.schemaVersion === 'operator-studio.execution-retirement/v1' && item.runId === runId
+  && item.localTransportAbsent === true && item.originalTreeExitConfirmed === false
+  && item.originalProcessExitCode === null && item.originalProcessExitAt === null
+  && item.remoteModelOutcome === 'unknown' && item.remoteModelCost === 'unknown'
+  && /^sha256:[a-f0-9]{64}$/.test(item.receiptDigest || '') && /^sha256:[a-f0-9]{64}$/.test(item.recordDigest || '')
+  && item.fence?.permanent === true && item.fence.runId === item.runId && item.fence.missionId === item.missionId
+  && item.fence.noResume === true && item.fence.excludeFromCandidateAdmission === true
+  && Array.isArray(item.census) && item.census.length === 2
+  && item.census.every(c => c.complete === true && Number.isInteger(c.processCount) && c.processCount > 0
+    && Array.isArray(c.matchingProcesses) && !c.matchingProcesses.length));
+const retiredResource = (state, resource) => resource.kind === 'agent'
+  && Boolean(executionRetirementFor(state, resource.id));
+export const assertMissionExecutionNotRetired = (state, missionId = state?.activeMissionId) => {
+  if ((state.executionRetirements || []).some(item => item.missionId === missionId && executionRetirementFor(state, item.runId)))
+    throw Object.assign(new Error('This Mission execution is permanently retired; use a separately identified new Mission.'), { code: 'AGENT_EXECUTION_RETIRED', status: 409 });
+};
+
 export const pendingMissionResources = (state = {}) => [
   { kind: 'agent', id: state.agent?.runId, snapshot: state.agent },
   { kind: 'research', id: state.researchAgent?.runId, snapshot: state.researchAgent },
   { kind: 'materializer', id: state.baseline?.materializer?.runId, snapshot: state.baseline?.materializer },
   { kind: 'test', id: state.benchmark?.testTaskId, snapshot: state.benchmark },
-].filter(({ id, snapshot }) => id && (
+  ...(state.iterationStats?.candidateRuns || []).map(run => ({
+    kind: 'test', id: run.benchmark?.testTaskId, snapshot: run.benchmark,
+  })),
+].filter(({ kind, id, snapshot }) => id && !retiredResource(state, { kind, id }) && (
   ['queued', 'waiting', 'running', 'executing', 'awaiting_action', 'awaiting_approval', 'cancel_requested'].includes(snapshot?.status)
   || snapshot?.resourceRelease?.confirmed === false
-));
+)).filter((resource, index, resources) => resources.findIndex(item => item.kind === resource.kind && item.id === resource.id) === index);
 
 
 const snapshotForResource = (state, { kind, id }) => {
   const snapshot = kind === 'agent' ? state.agent : kind === 'research' ? state.researchAgent
-    : kind === 'materializer' ? state.baseline?.materializer : kind === 'test' ? state.benchmark : null;
+    : kind === 'materializer' ? state.baseline?.materializer : kind === 'test'
+      ? (state.benchmark?.testTaskId === id ? state.benchmark
+        : state.iterationStats?.candidateRuns?.find(run => run.benchmark?.testTaskId === id)?.benchmark) : null;
   return snapshot && (kind === 'test' ? snapshot.testTaskId : snapshot.runId) === id ? snapshot : null;
 };
 
@@ -64,7 +89,11 @@ export const reconcileResourceRelease = (state = {}) => {
 
 export const resourceReleaseBarrier = (state = {}) => {
   const release = projectReleaseSummary(state);
-  if (release && (release.confirmed === false || (release.confirmed !== true && release.status !== 'confirmed'))) return release;
+  if (release && (release.confirmed === false || (release.confirmed !== true && release.status !== 'confirmed'))) {
+    const everyUnconfirmedResourceRetired = Array.isArray(release.resources) && release.resources.length > 0
+      && release.resources.every(resource => resource.confirmed === true || retiredResource(state, resource));
+    if (!everyUnconfirmedResourceRetired) return release;
+  }
   const resources = pendingMissionResources(state).filter(({ snapshot }) =>
     snapshot?.status === 'cancel_requested' || (snapshot?.resourceRelease?.confirmed === false && snapshot?.resourceRelease?.status !== 'active') || ['pending', 'unconfirmed', 'quarantined', 'blocked'].includes(snapshot?.resourceRelease?.status)
       || snapshot?.resourceRelease?.quarantined === true || snapshot?.resourceRelease?.blocked === true);

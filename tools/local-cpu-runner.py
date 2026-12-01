@@ -13,6 +13,7 @@ import json
 import math
 import os
 import platform
+import stat
 import statistics
 import sys
 import time
@@ -99,8 +100,24 @@ def _test_contract(task):
         _failure("CPU_TEST_SPEC_INVALID", "benchmark.primaryProfile must name a required profile.")
     if len(categories) > count or correctness.get("requireNamedCases", True) is not True:
         _failure("CPU_TEST_SPEC_INVALID", "Named cases must cover every required category.")
-    if any(key in correctness for key in ("dtypeTolerance", "requireCosDiffBelow")):
-        _failure("CPU_TEST_SPEC_UNSUPPORTED", "Tensor dtype/cosine contracts require another adapter.")
+    # Per-dtype tolerances and the cosine bound are validated, never ignored. This
+    # runner compares Python values, whose floats are float64: a declared float64
+    # entry replaces the base atol/rtol; entries for tensor dtypes do not apply here.
+    atol = _tolerance(correctness.get("atol"), "correctness.atol")
+    rtol = _tolerance(correctness.get("rtol"), "correctness.rtol")
+    dtype_tolerance = correctness.get("dtypeTolerance")
+    if dtype_tolerance is not None:
+        if type(dtype_tolerance) is not dict or any(type(entry) is not dict for entry in dtype_tolerance.values()):
+            _failure("CPU_TEST_SPEC_INVALID", "correctness.dtypeTolerance must map dtype names to {atol, rtol}.")
+        for dtype, entry in dtype_tolerance.items():
+            _tolerance(entry.get("atol"), f"correctness.dtypeTolerance.{dtype}.atol")
+            _tolerance(entry.get("rtol"), f"correctness.dtypeTolerance.{dtype}.rtol")
+        if "float64" in dtype_tolerance:
+            atol, rtol = float(dtype_tolerance["float64"]["atol"]), float(dtype_tolerance["float64"]["rtol"])
+    if "requireCosDiffBelow" in correctness:
+        cos_limit = correctness["requireCosDiffBelow"]
+        if type(cos_limit) not in (int, float) or not math.isfinite(cos_limit) or cos_limit <= 0:
+            _failure("CPU_TEST_SPEC_INVALID", "correctness.requireCosDiffBelow must be a positive finite number.")
     warmup = _integer(benchmark.get("warmup"), "benchmark.warmup", minimum=0)
     repeats = _integer(benchmark.get("repeats"), "benchmark.repeats")
     for key, expected in (("correctnessCases", count), ("warmup", warmup), ("repeats", repeats)):
@@ -113,8 +130,14 @@ def _test_contract(task):
     return {
         "count": count, "categories": categories, "profiles": profiles, "primary": primary,
         "warmup": warmup, "repeats": repeats,
-        "atol": _tolerance(correctness.get("atol"), "correctness.atol"),
-        "rtol": _tolerance(correctness.get("rtol"), "correctness.rtol"),
+        "atol": atol,
+        "rtol": rtol,
+        # Carried only so the coverage manifest can say whether a fast pre-test
+        # prefix was declared and left unevaluated by this runner (see _coverage).
+        "prefix": [str(name) for name in correctness["prefix"]] if type(correctness.get("prefix")) is list else [],
+        # Frozen per-profile input shapes (optional); mirrors tools/local-c500-runner.py.
+        "shapes": {str(shape.get("name")): shape.get("inputShapes") or {}
+                   for shape in benchmark.get("shapes") or [] if type(shape) is dict},
     }
 
 
@@ -216,6 +239,8 @@ def _named_records(oracle, method, expected_count, contract):
         except (Exception, SystemExit) as error:
             raise _exception("CPU_ORACLE_INPUT_FAILED", error, phase="preflight", role="oracle") from error
         _snapshot(inputs, phase="preflight", role="oracle", location=f"{label}.{name}.inputs")
+        if label == "benchmark" and name in contract.get("shapes", {}):
+            _check_declared_shape(name, inputs, contract["shapes"][name])
         records.append({"name": name, "category": category, "inputs": copy.deepcopy(inputs)})
     if label == "correctness":
         missing = sorted(set(contract["categories"]) - {item["category"] for item in records})
@@ -224,6 +249,33 @@ def _named_records(oracle, method, expected_count, contract):
     elif names != set(contract["profiles"]) or records[0]["name"] != contract["primary"]:
         _failure(code, "Benchmark names must exactly match requiredProfiles and primary must be first.", role="oracle")
     return records
+
+
+def _declared_shape_of(value):
+    """Shape of a numeric scalar, tensor-like or rectangular list; None if unknown."""
+    if type(value) in (bool, int, float):
+        return [] if type(value) is not float or math.isfinite(value) else None
+    shape = getattr(value, "shape", None)
+    if shape is not None:
+        return [int(item) for item in shape]
+    if type(value) not in (list, tuple):
+        return None
+    if not value:
+        return [0]
+    inner = [_declared_shape_of(item) if type(item) in (list, tuple) else [] for item in value]
+    if any(item is None or item != inner[0] for item in inner):
+        return None
+    return [len(value), *inner[0]]
+
+
+def _check_declared_shape(name, inputs, expected):
+    """The baseline's inputs must have the frozen shapes: an oracle contract failure otherwise."""
+    for tensor, dims in expected.items():
+        actual = _declared_shape_of(inputs[tensor]) if type(inputs) is dict and tensor in inputs else None
+        if actual != [int(item) for item in dims]:
+            _failure("OPERATOR_BENCHMARK_SHAPE_MISMATCH",
+                     f"benchmark profile {name} input {tensor} has shape {actual}, declared {list(dims)}",
+                     role="oracle", details={"profile": name, "input": tensor, "declared": list(dims)})
 
 
 def _invoke(function, inputs, *, phase, role):
@@ -240,6 +292,39 @@ def _invoke(function, inputs, *, phase, role):
         _failure("CPU_INPUT_MUTATED", "Operator modified its input.", phase=phase, role=role)
     _snapshot(result, phase=phase, role=role, location="result")
     return result, duration_us
+
+
+def _coverage(contract, *, executed, passed, skipped_reason=None):
+    """The coverage manifest the Accept Gate reads on the pass path.
+
+    Mirrors tools/local-c500-runner.py, which is the authoritative writer for this
+    wire shape; the client-side rule lives in client-runtime/correctness-coverage.mjs.
+    This runner executes the whole case set before deciding (it collects every
+    failure rather than aborting on the first), so a run here is complete whenever
+    nothing was skipped.
+
+    `correctness.prefix` is a reorder, not a filter: the c500 runner runs the
+    declared cases first. This runner does not implement the reorder — it runs the
+    oracle's order — so a declared prefix is reported as not evaluated rather than
+    as absent. The case set is identical either way.
+    """
+    total = int(contract["count"])
+    declared_prefix = contract.get("prefix") or []
+    executed = int(executed)
+    passed = int(passed)
+    return {
+        "schemaVersion": "operator-studio.correctness-coverage/v1",
+        "requiredCases": total, "plannedCases": total,
+        "executedCases": executed, "passedCases": passed,
+        "skippedCases": max(0, total - executed),
+        "skippedReason": skipped_reason,
+        "prefix": {
+            "size": 0,
+            "source": "not_evaluated" if declared_prefix else "none",
+            "names": [], "passed": None,
+        },
+        "complete": bool(total > 0 and executed == total and passed == executed and skipped_reason is None),
+    }
 
 
 def _run_correctness(candidate, oracle, cases, contract):
@@ -267,6 +352,10 @@ def _run_correctness(candidate, oracle, cases, contract):
         "caseResults": details,
         "atol": contract["atol"], "rtol": contract["rtol"],
         "durationMs": round((time.perf_counter() - started) * 1000, 3),
+        # This runner collects every case's outcome before deciding, so a failed
+        # case is not a skipped case: the whole set ran either way.
+        "coverage": _coverage(contract, executed=len(details), passed=passed_cases,
+                              skipped_reason=None if first_failure is None else "case_failed"),
         "source": "cpu-e2e", "liveHardware": False,
     }
     if first_failure:
@@ -290,11 +379,18 @@ def _measure(candidate, oracle, inputs, contract):
             samples.append(duration_us)
     ordered = sorted(samples)
     p95_index = min(len(ordered) - 1, math.floor((len(ordered) - 1) * 0.95))
-    return {
+    stats = {
         "p50Us": statistics.median(ordered), "p95Us": ordered[p95_index],
         "minUs": ordered[0], "maxUs": ordered[-1],
         "warmup": contract["warmup"], "samples": contract["repeats"],
+        "timing": {"kind": "cpu-perf-counter", "samplesUnit": "count", "warmupUnit": "count"},
     }
+    return {**stats, "measurementEvidence": {
+        "schemaVersion": "operator-studio.measurement-evidence/v1", "method": "single-batch",
+        "tolerance": None, "maxSettlements": 1, "settlements": [stats],
+        "scoredSettlement": 1, "withinRunAgreement": None,
+        "crossRunComparability": "unknown",
+    }}
 
 
 def _environment(task):
@@ -312,7 +408,7 @@ def _environment(task):
 def _empty_result():
     return {
         "schemaVersion": "operator-studio.cpu-result/v2", "status": "running",
-        "source": "cpu-e2e", "liveHardware": False, "error": None,
+        "source": "cpu-e2e", "liveHardware": False, "publishable": False, "error": None,
         "correctness": None, "benchmark": [],
         "tracer": {"format": "operator-trace/v1", "status": "unavailable", "events": [],
                    "diagnostics": ["CPU backend does not collect tracer evidence."], "simulated": True},
@@ -331,14 +427,34 @@ def _read_task(task_dir):
     def invalid_constant(text):
         raise ValueError(f"Invalid JSON constant: {text}.")
     try:
-        task = json.loads((task_dir / "task.json").read_text(encoding="utf-8"),
+        # Read once, and retain these exact bytes before importing either module.
+        # The service may later replace mutable task.json with progress/terminal data.
+        task_path = task_dir / "task.json"
+        flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0)
+        with os.fdopen(os.open(task_path, flags), "rb") as source:
+            info, named = os.fstat(source.fileno()), task_path.lstat()
+            if (not stat.S_ISREG(info.st_mode) or info.st_nlink != 1
+                    or stat.S_ISLNK(named.st_mode)
+                    or (info.st_dev, info.st_ino) != (named.st_dev, named.st_ino)):
+                raise ValueError("task.json must be an unlinked regular file.")
+            task_bytes = source.read()
+        task = json.loads(task_bytes.decode("utf-8"),
                           parse_float=finite_float, parse_constant=invalid_constant)
         if type(task) is not dict:
             raise ValueError("task.json must contain an object.")
         for name in ("candidate", "payload", "matrix"):
             if name in task and type(task[name]) is not dict:
                 raise ValueError(f"task.{name} must be an object.")
-        return task
+        snapshot = task_dir / "execution-input-task.json"
+        flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0)
+        with os.fdopen(os.open(snapshot, flags, 0o600), "wb") as retained:
+            info = os.fstat(retained.fileno())
+            if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
+                raise ValueError("Execution input snapshot must be a new regular file.")
+            retained.write(task_bytes)
+            retained.flush()
+            os.fsync(retained.fileno())
+        return task, task_bytes
     except (OSError, ValueError) as error:
         raise _exception("CPU_TASK_INVALID", error, phase="preflight", role="contract") from error
 
@@ -356,7 +472,7 @@ def main() -> int:
     result, contract, failure = _empty_result(), None, None
     try:
         _write_status(task_dir, 5, "preflight", "Validating CPU execution contract.")
-        task = _read_task(task_dir)
+        task, task_bytes = _read_task(task_dir)
         result["environment"] = _environment(task)
         contract = _test_contract(task)
         run_py = _required_path("OPERATOR_LOCAL_C500_RUN_PY")
@@ -373,7 +489,7 @@ def main() -> int:
         result["environment"].update(
             candidateRunPyDigest="sha256:" + hashlib.sha256(run_py.read_bytes()).hexdigest(),
             oracleRunPyDigest="sha256:" + hashlib.sha256(oracle_path.read_bytes()).hexdigest(),
-            taskContentDigest="sha256:" + hashlib.sha256((task_dir / "task.json").read_bytes()).hexdigest(),
+            taskContentDigest="sha256:" + hashlib.sha256(task_bytes).hexdigest(),
         )
         oracle = _load_module(oracle_path, "oracle")
         cases = _named_records(oracle, "get_test_cases", contract["count"], contract)
@@ -395,6 +511,8 @@ def main() -> int:
                     "profile": profile["name"], "value": measured["p50Us"], "unit": "us",
                     "samples": measured["samples"], "warmup": measured["warmup"],
                     "p95": measured["p95Us"], "min": measured["minUs"], "max": measured["maxUs"],
+                    "timing": measured["timing"],
+                    "measurementEvidence": measured["measurementEvidence"],
                     "correctness": correctness,
                 })
             result["benchmark"] = benchmark
@@ -411,6 +529,8 @@ def main() -> int:
                 "status": "not_run", "passed": None, "total": contract["count"] if contract else 0,
                 "executedCases": 0, "passedCases": 0, "caseResults": [],
                 "error": failure["message"], "failure": failure,
+                "coverage": _coverage(contract, executed=0, passed=0,
+                                      skipped_reason="not_run") if contract else None,
                 "source": "cpu-e2e", "liveHardware": False,
             }
         stage = "rejected" if failure["phase"] == "preflight" else f"{failure['phase']}_failed"

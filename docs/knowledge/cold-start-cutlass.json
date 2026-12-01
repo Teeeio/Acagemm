@@ -1,0 +1,385 @@
+{
+  "schemaVersion": "operator-studio.knowledge-import/v1",
+  "sourceKey": "official-cold-start-cutlass",
+  "entries": [
+    {
+      "key": "cutlass-gemm-tile-resource-tradeoff",
+      "title": "GEMM：分层 tile 与并行度、寄存器资源的权衡",
+      "content": "CUTLASS 官方 efficient_gemm 描述 threadblock/warp/thread 分层分块：大 tile 可增加数据复用，但小 M/N 下块数量不足、寄存器占用和边界浪费可能抵消收益。本文是实现原理，不是针对本任务的性能报告；NVIDIA 的 warp、Tensor Core 和 tile 参数不直接适用于 C500。",
+      "scope": {
+        "tags": [],
+        "hardware": [],
+        "dtype": [],
+        "shape": {}
+      },
+      "knowledgeMetadata": {
+        "schemaVersion": "operator-studio.knowledge-metadata/v1",
+        "type": "method",
+        "provenance": {
+          "sourceType": "official-document",
+          "sources": [
+            {
+              "reference": "https://github.com/NVIDIA/cutlass/blob/91843b71d90737e0a9b86f7d9df213cff5a3526f/media/docs/cpp/efficient_gemm.md",
+              "version": "git:91843b71d90737e0a9b86f7d9df213cff5a3526f",
+              "digest": "44003151268090f0f1c3be9518164ec33eb04a030c9ed731a408f2f94886aaa5"
+            }
+          ],
+          "processing": [
+            {
+              "method": "machine",
+              "actor": "Codex assistant — source-linked synthesis"
+            },
+            {
+              "method": "machine",
+              "actor": "Codex assistant — source/applicability review; no hardware test"
+            },
+            {
+              "method": "machine",
+              "actor": "Codex assistant — explicit subject delimiters after product probe"
+            },
+            {
+              "method": "machine",
+              "actor": "Codex assistant — explicit generic action and modification classification; not upstream execution evidence"
+            }
+          ]
+        },
+        "review": {
+          "status": "reviewed",
+          "reviewer": "Codex assistant — source and applicability review only",
+          "reviewedAt": "2026-10-23T17:37:46.436Z"
+        },
+        "applicability": {
+          "structures": [
+            "gemm",
+            "matrix-multiplication"
+          ],
+          "dtypes": [],
+          "layouts": [],
+          "hardware": [],
+          "architectures": [],
+          "capabilities": [],
+          "software": [],
+          "shape": [],
+          "hardwareIndependent": {
+            "parts": [
+              "GEMM：分块：分块假设应同时检查数据复用、输出块数量、尾部浪费和寄存器资源；每次只改一个 tile 维度，用原正确性及可靠端到端时间判断收益。诊断计数器不替代结果，不迁移 NVIDIA tile 或 warp 常量。"
+            ],
+            "basis": [
+              0
+            ]
+          }
+        },
+        "procedure": {
+          "action": "在固定 GEMM 规格和算法下，只调整一个 tile 维度，检查输出块数、边界浪费和编译后的资源占用，避免一律扩大 tile。",
+          "expectedObservation": "若复用收益大于资源和并行度损失，可靠端到端时间应改善；否则缩小 tile 或保留原实现。",
+          "failureCondition": "寄存器溢出、活跃块下降、边界浪费增大、正确性不通过或可靠计时不改善，均否定该配置的收益。",
+          "validationMethod": "冻结源码和输入，保留资源诊断作为解释；性能结论只由后续原公共队列、正确性和稳定计时门槛给出。"
+        },
+        "relations": [],
+        "taskApplicability": {
+          "method": "scheduling.resize-tile",
+          "requiredChanges": [
+            "tile-shape"
+          ]
+        },
+        "sourceEvidence": [
+          {
+            "sourceIndex": 0,
+            "locator": "media/docs/cpp/efficient_gemm.md#L66-L79",
+            "text": "Each threadblock computes its portion of the output GEMM by iteratively loading tiles of input\nmatrices and computing an accumulated matrix product. At the threadblock level, data are loaded from\nglobal memory. The blocking strategy in general is key to achieving efficiency. However, the programmer\nmust balance multiple conflicting goals. A\nlarger threadblock means fewer fetches from global memory, thereby ensuring that DRAM bandwidth\ndoes not become a bottleneck.\nHowever, large threadblock tiles may not match the dimensions of the problem well. If either the\nGEMM _M_ or _N_ dimension is small, some threads within the threadblock may not perform meaningful\nwork, as the threadblock may be partially outside the bounds of the problem. If both _M_ and _N_\nare small while _K_ is large, this scheme may launch relatively few threadblocks and fail to\nmake full use of all multiprocessors within the GPU. Strategies to optimize performance for this case,\nas described in the section [Parallelized Reductions](efficient_gemm.md#parallelized-reductions),\npartition the GEMM K dimension across multiple threadblocks or multiple warps. These threadblocks\nor warps compute matrix products in parallel; the products are then reduced to compute the result.",
+            "hardwareIndependent": true
+          },
+          {
+            "sourceIndex": 0,
+            "locator": "media/docs/cpp/efficient_gemm.md#L133-L137",
+            "text": "The blocked structure demands a large storage allocation within the registers of each CUDA thread. The\naccumulator elements typically occupy at least half a thread's total register budget. Consequently,\noccupancy -- the number of concurrent threads, warps, and threadblocks -- is relatively low compared\nto other classes of GPU workloads. This limits the GPU's ability to hide memory latency and other stalls\nby context switching to other concurrent threads within an SM.",
+            "hardwareIndependent": false
+          }
+        ]
+      },
+      "evidenceRefs": [
+        "https://github.com/NVIDIA/cutlass/blob/91843b71d90737e0a9b86f7d9df213cff5a3526f/media/docs/cpp/efficient_gemm.md"
+      ]
+    },
+    {
+      "key": "cutlass-gemm-double-buffer-pipeline",
+      "title": "GEMM：双缓冲流水线须验证同步与资源成本",
+      "content": "CUTLASS 原理页描述共享内存 tile 与寄存器 fragment 的双缓冲，以交叠搬运和计算；更深流水线增加资源和同步要求。Hopper 的 TMA、GMMA 与异步屏障属于具体硬件机制；本文不宣称其可直接用于 MACA，也没有本项目的实测收益。",
+      "scope": {
+        "tags": [],
+        "hardware": [],
+        "dtype": [],
+        "shape": {}
+      },
+      "knowledgeMetadata": {
+        "schemaVersion": "operator-studio.knowledge-metadata/v1",
+        "type": "method",
+        "provenance": {
+          "sourceType": "official-document",
+          "sources": [
+            {
+              "reference": "https://github.com/NVIDIA/cutlass/blob/91843b71d90737e0a9b86f7d9df213cff5a3526f/media/docs/cpp/efficient_gemm.md",
+              "version": "git:91843b71d90737e0a9b86f7d9df213cff5a3526f",
+              "digest": "44003151268090f0f1c3be9518164ec33eb04a030c9ed731a408f2f94886aaa5"
+            }
+          ],
+          "processing": [
+            {
+              "method": "machine",
+              "actor": "Codex assistant — source-linked synthesis"
+            },
+            {
+              "method": "machine",
+              "actor": "Codex assistant — source/applicability review; no hardware test"
+            },
+            {
+              "method": "machine",
+              "actor": "Codex assistant — explicit subject delimiters after product probe"
+            },
+            {
+              "method": "machine",
+              "actor": "Codex assistant — explicit generic action and modification classification; not upstream execution evidence"
+            }
+          ]
+        },
+        "review": {
+          "status": "reviewed",
+          "reviewer": "Codex assistant — source and applicability review only",
+          "reviewedAt": "2026-10-23T17:37:46.436Z"
+        },
+        "applicability": {
+          "structures": [
+            "gemm",
+            "software-pipeline"
+          ],
+          "dtypes": [],
+          "layouts": [],
+          "hardware": [],
+          "architectures": [],
+          "capabilities": [],
+          "software": [],
+          "shape": [],
+          "hardwareIndependent": {
+            "parts": [
+              "GEMM：流水线：搬运与计算交叠前先证明目标后端的等待、可见性及缓冲区复用语义；检验隐藏延迟是否超过额外资源和同步成本。正确性或端到端计时退化即否定，不迁移 TMA/GMMA/warp 常量。"
+            ],
+            "basis": [
+              0
+            ]
+          }
+        },
+        "procedure": {
+          "action": "仅在已确认目标后端支持相应搬运/同步语义后，评估两个缓冲区交替加载与计算；逐阶段检查等待、可见性和复用时序。",
+          "expectedObservation": "当可隐藏的搬运延迟占主导且资源仍可接受时，流水线可能减少等待；实际速度以包含全部同步的端到端时间为准。",
+          "failureCondition": "读到未完成数据、提前复用缓冲区、屏障不匹配、资源超限或正确性/时间退化时，拒绝该方案。",
+          "validationMethod": "后续测试需保留原非整除输入、原 oracle、源码身份与公共队列；硬件诊断只能解释结果，不能生成通过判定。"
+        },
+        "relations": [],
+        "taskApplicability": {
+          "method": "execution.pipeline-stages",
+          "requiredChanges": [
+            "pipeline-depth"
+          ]
+        },
+        "sourceEvidence": [
+          {
+            "sourceIndex": 0,
+            "locator": "media/docs/cpp/efficient_gemm.md#L139-L146",
+            "text": "To mitigate the effects of memory latency, CUTLASS uses *software pipelining* to overlap memory accesses\nwith other computation within a thread. CUTLASS accomplishes this by double buffering at the\nfollowing scopes.\n\n- **Threadblock-scoped shared memory tiles:** two tiles are allocated in shared memory.\n  One is used to load data for the current matrix operation,\n  while the other tile is used to buffer data loaded from global memory\n  for the next mainloop iteration.",
+            "hardwareIndependent": true
+          },
+          {
+            "sourceIndex": 0,
+            "locator": "media/docs/cpp/efficient_gemm.md#L148-L151",
+            "text": "- **Warp-scoped matrix fragments:** two fragments are allocated within registers.\n  One fragment is passed to CUDA and TensorCores during the current matrix computation,\n  while the other is used to receive shared memory fetch returns\n  for the next warp-level matrix operation.",
+            "hardwareIndependent": false
+          }
+        ]
+      },
+      "evidenceRefs": [
+        "https://github.com/NVIDIA/cutlass/blob/91843b71d90737e0a9b86f7d9df213cff5a3526f/media/docs/cpp/efficient_gemm.md"
+      ]
+    },
+    {
+      "key": "cutlass-gemm-split-k-total-cost",
+      "title": "GEMM：小 M/N、大 K 的 Split-K 必须计入归并成本",
+      "content": "CUTLASS 官方说明 parallel Split-K 沿 K 划分并增加并行块，随后额外执行归并 kernel，需中间工作区。它面向输出块不足等条件；不是所有 GEMM 都有收益。分块后浮点归约顺序改变，不能放宽既定精度容差。本项目尚未运行。",
+      "scope": {
+        "tags": [],
+        "hardware": [],
+        "dtype": [],
+        "shape": {}
+      },
+      "knowledgeMetadata": {
+        "schemaVersion": "operator-studio.knowledge-metadata/v1",
+        "type": "method",
+        "provenance": {
+          "sourceType": "official-document",
+          "sources": [
+            {
+              "reference": "https://github.com/NVIDIA/cutlass/blob/91843b71d90737e0a9b86f7d9df213cff5a3526f/media/docs/cpp/efficient_gemm.md",
+              "version": "git:91843b71d90737e0a9b86f7d9df213cff5a3526f",
+              "digest": "44003151268090f0f1c3be9518164ec33eb04a030c9ed731a408f2f94886aaa5"
+            }
+          ],
+          "processing": [
+            {
+              "method": "machine",
+              "actor": "Codex assistant — source-linked synthesis"
+            },
+            {
+              "method": "machine",
+              "actor": "Codex assistant — source/applicability review; no hardware test"
+            },
+            {
+              "method": "machine",
+              "actor": "Codex assistant — explicit generic action and modification classification; not upstream execution evidence"
+            }
+          ]
+        },
+        "review": {
+          "status": "reviewed",
+          "reviewer": "Codex assistant — source and applicability review only",
+          "reviewedAt": "2026-10-23T17:37:46.436Z"
+        },
+        "applicability": {
+          "structures": [
+            "gemm",
+            "split-k"
+          ],
+          "dtypes": [],
+          "layouts": [],
+          "hardware": [],
+          "architectures": [],
+          "capabilities": [],
+          "software": [],
+          "shape": [],
+          "hardwareIndependent": {
+            "parts": [
+              "当 GEMM 输出块不足而 K 较大时，可检验 K 分区增加并行度的假设；必须覆盖 K 尾段，并计入工作区、部分结果写入和归并总成本。归约顺序改变仍须满足原精度与稳定计时门槛。"
+            ],
+            "basis": [
+              0
+            ]
+          }
+        },
+        "procedure": {
+          "action": "对输出块数量不足且 K 较大的 GEMM 评估有限 K 分区，保留完整 K 覆盖和尾段处理；在总时间中纳入中间结果写入、归并和必要提交。",
+          "expectedObservation": "若并行度提升超过额外访存和归并成本，总时间可能下降；单个部分 GEMM 更快不足以支持收益。",
+          "failureCondition": "遗漏 K 尾段、重复累加、工作区越界、原精度失败或总时间退化，均拒绝该候选。",
+          "validationMethod": "使用原独立 oracle 和完整矩阵用例；后续同一公共队列测端到端时间及稳定性，不以部分 kernel 时间替代。"
+        },
+        "relations": [],
+        "taskApplicability": {
+          "method": "reduction.partition",
+          "requiredChanges": [
+            "reduction-partition",
+            "workspace-allocation"
+          ]
+        },
+        "sourceEvidence": [
+          {
+            "sourceIndex": 0,
+            "locator": "media/docs/cpp/efficient_gemm.md#L172-L184",
+            "text": "Matrix product computations expose parallelism among _O(MN)_ independent inner product\ncomputations. For sufficiently large problem sizes, a GEMM kernel in CUTLASS may approach\nthe theoretical maximum computational throughput. For small problems, however, there are\ntoo few threadblocks to efficiently occupy the entire GPU.\n\nAs a recourse, parallelizing the reduction performed during the inner product computation\nenables more threadblocks to execute concurrently while still taking advantage of the throughput\nbenefits of large threadblock-level GEMM tiles.\n\nCUTLASS implements parallel reductions across threadblocks by partitioning the GEMM _K_ dimension\nand launching an additional set of threadblocks for each partition. Consequently, we refer to\nthis strategy within CUTLASS as \"parallel reduction splitK.\" The \"parallel reduction splitK\" strategy\nrequires the execution of 2 kernels: partitionedK GEMM, and batched reduction.",
+            "hardwareIndependent": true
+          },
+          {
+            "sourceIndex": 0,
+            "locator": "media/docs/cpp/efficient_gemm.md#L198-L200",
+            "text": "The batched reduction kernel takes as input the output (C) of partitionedK GEMM,\nand performs a reduction along the K-dimension.\nUsers must manage workspace memory to store this intermediate result.",
+            "hardwareIndependent": true
+          }
+        ]
+      },
+      "evidenceRefs": [
+        "https://github.com/NVIDIA/cutlass/blob/91843b71d90737e0a9b86f7d9df213cff5a3526f/media/docs/cpp/efficient_gemm.md"
+      ]
+    },
+    {
+      "key": "cutlass-profiler-correctness-before-timing",
+      "title": "基准诊断：区分可枚举配置、正确性通过与有效计时",
+      "content": "CUTLASS profiler 提供 verification providers、epsilon、warmup 和 profiling iterations；官方明确部分可枚举配置未经测试，可能编译或启动失败。因此生成配置列表、工具退出码或单个示例 Passed 不等于当前任务可用。其默认容差及重复数不得替代本项目冻结门槛。本次仅审阅说明。",
+      "scope": {
+        "tags": [],
+        "hardware": [],
+        "dtype": [],
+        "shape": {}
+      },
+      "knowledgeMetadata": {
+        "schemaVersion": "operator-studio.knowledge-metadata/v1",
+        "type": "diagnostic",
+        "provenance": {
+          "sourceType": "official-document",
+          "sources": [
+            {
+              "reference": "https://github.com/NVIDIA/cutlass/blob/91843b71d90737e0a9b86f7d9df213cff5a3526f/media/docs/cpp/profiler.md",
+              "version": "git:91843b71d90737e0a9b86f7d9df213cff5a3526f",
+              "digest": "ee9eb83ddca57ae8d86c5a60c648c5cc63a4b30ebdf5b34a19faca3aa2c985bd"
+            }
+          ],
+          "processing": [
+            {
+              "method": "machine",
+              "actor": "Codex assistant — source-linked synthesis"
+            },
+            {
+              "method": "machine",
+              "actor": "Codex assistant — source/applicability review; no hardware test"
+            }
+          ]
+        },
+        "review": {
+          "status": "reviewed",
+          "reviewer": "Codex assistant — source and applicability review only",
+          "reviewedAt": "2026-10-22T09:14:46.820Z"
+        },
+        "applicability": {
+          "structures": [
+            "benchmark",
+            "gemm"
+          ],
+          "dtypes": [],
+          "layouts": [],
+          "hardware": [],
+          "architectures": [],
+          "capabilities": [],
+          "software": [],
+          "shape": [],
+          "hardwareIndependent": {
+            "parts": [
+              "基准结果须绑定具体配置、独立参考校验、有效样本、预热和软件/设备条件；编译失败、启动失败、跳过及未知分别保留。枚举配置或退出码不能证明正确性与性能，不用工具默认值替代项目门槛。"
+            ],
+            "basis": [
+              0
+            ]
+          }
+        },
+        "procedure": {
+          "action": "解释上游 profiler 结果时，逐项确认具体配置、参考校验提供方、实际精度结果、计时样本、预热与环境；区分失败、跳过和未执行。",
+          "expectedObservation": "每条性能结论应能追溯到同一配置的正确性与有效计时；缺条件时保留未知，并只定位缺失项。",
+          "failureCondition": "配置枚举被当通过、跳过校验却报有效、改变容差、只比不同硬件数值或缺样本时，不接受性能结论。",
+          "validationMethod": "本地核对来源及元数据；后续实测只通过既有队列和原门槛，明确记录编译/启动/精度/测量失败，不重写旧结果。"
+        },
+        "relations": [],
+        "sourceEvidence": [
+          {
+            "sourceIndex": 0,
+            "locator": "media/docs/cpp/profiler.md#L247-L258",
+            "text": "  --profiling-iterations=<iterations>              Number of iterations to profile each kernel. If zero, kernels\n                                                   are launched up to the profiling duration. If non-zero, this\n                                                   overrides `profiling-duration` and `min-iterations`.\n\n  --profiling-duration=<duration>                  Time to spend profiling each kernel (ms). Overriden by\n                                                   `profiling-iterations` when `profiling-iterations` != 0.\n                                                   Note that `min-iterations` must also be satisfied.\n\n  --min-iterations=<iterations>                    Minimum number of iterations to spend profiling each kernel, even if\n                                                   `profiling-duration` has been met.\n\n  --warmup-iterations=<iterations>                 Number of iterations to execute each kernel prior to profiling (default: 10).",
+            "hardwareIndependent": false
+          },
+          {
+            "sourceIndex": 0,
+            "locator": "media/docs/cpp/profiler.md#L266-L278",
+            "text": "Verification:\n  --verification-enabled=<bool>                    Whether to perform verification checks.\n\n  --epsilon=<error>                                Error threshold. Setting to zero (default) requires\n                                                   bit-level equivalence.\n\n  --nonzero-floor=<floor>                          Results whose absolute value is less than this quantity\n                                                   are treated as zero for comparisons.\n\n  --save-workspace=<string>                        Specifies when to save the GEMM inputs and results to the filesystem.\n                                                    --save-workspace=never      never save workspace (default)\n                                                    --save-workspace=incorrect  save workspace for incorrect results\n                                                    --save-workspace=always     always save workspace",
+            "hardwareIndependent": false
+          }
+        ]
+      },
+      "evidenceRefs": [
+        "https://github.com/NVIDIA/cutlass/blob/91843b71d90737e0a9b86f7d9df213cff5a3526f/media/docs/cpp/profiler.md"
+      ]
+    }
+  ]
+}

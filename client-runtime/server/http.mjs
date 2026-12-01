@@ -36,6 +36,80 @@ const stopBodyInput = (request) => {
   });
 };
 
+// Local browser trust is a transport boundary, not remote-user authentication.
+// dev.mjs selects WEB_PORT (5173 by default) through WEB_PORT + 19; Vite's
+// /api proxy preserves that Host and Origin. Never trust forwarded headers.
+export const createLocalHttpRequestValidator = ({ port, serveWeb = true, webPort = 5173, runtimeInstance = null }) => {
+  const validPort = (value) => Number.isInteger(value) && value > 0 && value <= 65535;
+  if (!validPort(port) || (!serveWeb && !validPort(webPort))) throw new TypeError('Local HTTP trust requires valid listener and Web ports.');
+  const ports = new Set([port]);
+  if (!serveWeb) for (let offset = 0; offset < 20 && webPort + offset <= 65535; offset++) ports.add(webPort + offset);
+  const authorities = new Set();
+  const origins = new Set();
+  for (const trustedPort of ports) for (const host of ['127.0.0.1', 'localhost', '[::1]']) {
+    authorities.add(`${host}:${trustedPort}`);
+    if (trustedPort === 80) authorities.add(host);
+    origins.add(new URL(`http://${host}:${trustedPort}`).origin);
+  }
+  const headerCount = (request, name) => {
+    let count = 0;
+    for (let index = 0; index < (request.rawHeaders?.length || 0); index += 2) {
+      if (request.rawHeaders[index].toLowerCase() === name) count++;
+    }
+    return count;
+  };
+  return (request) => {
+    try {
+      const host = request.headers.host;
+      if (typeof host !== 'string' || headerCount(request, 'host') > 1
+        || !/^(?:[a-z0-9.-]+|\[[a-f0-9:]+\])(?::[1-9][0-9]{0,4})?$/i.test(host)) {
+        throw bodyError('REQUEST_HOST_INVALID', 'Request Host must be one valid local authority.', 400);
+      }
+      let base;
+      try { base = new URL(`http://${host}/`); }
+      catch { throw bodyError('REQUEST_HOST_INVALID', 'Request Host must be one valid local authority.', 400); }
+      // Compare the literal authority, not a URL-normalized alias such as 127.1.
+      if (!authorities.has(host.toLowerCase())) throw bodyError('REQUEST_HOST_UNTRUSTED', 'Request Host is not a trusted local endpoint.', 403);
+      const target = request.url;
+      if (typeof target !== 'string' || !target.startsWith('/') || target.startsWith('//') || /[\s\\#]/.test(target)) {
+        throw bodyError('REQUEST_URL_INVALID', 'Request target must be a local absolute path.', 400);
+      }
+      let url;
+      try { url = new URL(target, base); }
+      catch { throw bodyError('REQUEST_URL_INVALID', 'Request target must be a local absolute path.', 400); }
+      const instance=request.headers['x-operator-runtime-instance'];
+      if(instance!==undefined&&(headerCount(request,'x-operator-runtime-instance')!==1
+        ||typeof instance!=='string'||instance!==runtimeInstance)) {
+        throw bodyError('RUNTIME_ATTACHMENT_CONFLICT','The request belongs to a different Runtime bootstrap.',409);
+      }
+      const origin = request.headers.origin;
+      if (origin !== undefined) {
+        if (typeof origin !== 'string' || headerCount(request, 'origin') > 1 || !origins.has(origin)) {
+          throw bodyError('REQUEST_ORIGIN_UNTRUSTED', 'Request Origin is not a trusted local Web origin.', 403);
+        }
+      }
+      const writesApi = url.pathname.startsWith('/api/') && !['GET', 'HEAD', 'OPTIONS'].includes(request.method);
+      if (writesApi) {
+        const site = request.headers['sec-fetch-site'];
+        if (site === 'cross-site') throw bodyError('REQUEST_ORIGIN_UNTRUSTED', 'Cross-site browser writes are not allowed.', 403);
+        if (site !== undefined && origin === undefined) throw bodyError('REQUEST_ORIGIN_REQUIRED', 'Browser writes require a trusted Origin.', 403);
+        // Native TUI/CLI requests have no Origin and retain their existing body
+        // contract. Browser writes must not use HTML form/simple-request types.
+        if (origin !== undefined && (headerCount(request, 'content-type') > 1
+          || String(request.headers['content-type'] || '').split(';', 1)[0].trim().toLowerCase() !== 'application/json')) {
+          throw bodyError('REQUEST_CONTENT_TYPE_UNSUPPORTED', 'Browser API writes require application/json.', 415);
+        }
+      }
+      return url;
+    } catch (error) {
+      // Refuse before body parsing or state locks, and close after the error is
+      // flushed even when the caller never finishes sending its request body.
+      stopBodyInput(request);
+      throw error;
+    }
+  };
+};
+
 export const createJsonResponder = (bridge) => (response, status, payload) => {
   const stopped = response.req && stoppedBodies.get(response.req);
   if (stopped) {

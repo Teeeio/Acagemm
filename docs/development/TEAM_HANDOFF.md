@@ -65,6 +65,12 @@
 > `publishable=false`。**本批无新的实机模型/GPU 运行**：新生产版本没有新增实机 E2E 或 N20，
 > 三条件（无经验 / 仅本地经验 / 本地+已审查 Wiki）收益**仍待验证**（同任务预算与同 Profile，
 > 样本量与是否启动由上游决定），本批不宣称性能或发布能力。
+> **2026-09-16 后续**：该研究九个 slot 已跑完（九 slot 全部 `full_success` 且可比、19/19 模型观测、
+> 独立产物核验通过、`strictN20Passed=false`），描述性 latency 排序已记录——**尚未验证的是收益的
+> 显著性，不是「跑过没有」**，该批次不要重跑；入口见
+> [`../../scripts/run-experience-condition-study.md`](../../scripts/run-experience-condition-study.md)，
+> 权威记录见
+> [`evidence/experience-study-20260915/status.json`](evidence/experience-study-20260915/status.json)。
 > 读者说明与必要 CLI/HTTP 用法见
 > [`PHASE3_WIKI_ACCEPTANCE.md`](PHASE3_WIKI_ACCEPTANCE.md)；单一事实源、全部计数与失败细节见
 > [`evidence/p3-wiki-20260915/status.json`](evidence/p3-wiki-20260915/status.json)。
@@ -157,7 +163,7 @@ Mission
 
 ### 2.3 全局开发节点（产品口径）
 
-产品规格书是根目录的 **`原型文档.md`**（标题：*Agent 驱动的异构算子优化云：一步到位原型开发文档*，Prototype Specification v2）。它把产品定义为**四个不可拆分的部分**：
+产品规格书是 **[docs/原型文档.md](../原型文档.md)**（标题：*Agent 驱动的异构算子优化云：一步到位原型开发文档*，Prototype Specification v2）。它把产品定义为**四个不可拆分的部分**：
 
 ```
 1. Operator Studio Client      桌面工作台：代码、Agent 会话、候选、测试、优化状态
@@ -166,7 +172,7 @@ Mission
 4. Heterogeneous Execution Cloud 统一管理异构环境的测试队列、Worker、证据、产物
 ```
 
-原型要求**必须覆盖 8 项**（`原型文档.md` §3.2）。逐项对照当前代码与实测证据：
+原型要求**必须覆盖 8 项**（`docs/原型文档.md` §3.2）。逐项对照当前代码与实测证据：
 
 | # | 原型必须覆盖 | 现状 | 依据 |
 |---|---|---|---|
@@ -179,7 +185,7 @@ Mission
 | 7 | 经验自动草拟 → 人工确认 → 发布 → 再检索 | ⚠️ 前段闭环；**「发布」这一环在当前真实后端下结构性不可达** | 缺陷 5.4 |
 | 8 | 组织、项目和用户权限边界 | ❌ **未开始**——仓库里没有任何 user / org / identity / auth 模块 | 全仓文件名检索 |
 
-`原型文档.md` §3.3 还明确列出**暂不覆盖**：公有云商业计费与支付、大规模 Kubernetes 自动扩缩容、完全无人值守地把候选直接合入生产分支、复杂模型训练平台或通用 CI/CD、所有硬件平台的正式适配（原型只需证明 Adapter 机制）。**评审时不要把这些当缺口。**
+`docs/原型文档.md` §3.3 还明确列出**暂不覆盖**：公有云商业计费与支付、大规模 Kubernetes 自动扩缩容、完全无人值守地把候选直接合入生产分支、复杂模型训练平台或通用 CI/CD、所有硬件平台的正式适配（原型只需证明 Adapter 机制）。**评审时不要把这些当缺口。**
 
 ### 2.4 工程工作包 T1–T7
 
@@ -406,12 +412,12 @@ Mission
 | 主方案 | D |
 | 每轮在哪里选择 | 运行时 `prepare` 阶段，由一个**确定性选择器**执行；Mission 提供固定约束，**不固定每轮知识页** |
 | 每轮软检索特征 | **0～8 个**；性能症状假设最多 2 个；**不强行凑满** |
-| 每轮注入量 | 首版默认 **本地经验 ≤4 条、KernelWiki ≤6 条**；软预算 **24 KB**；仍受既有 20 条 / 64 KB 硬上限与单条 8000 字符约束 |
+| 每轮注入量 | 首版默认 **本地经验 ≤4 条、KernelWiki ≤3 条**（2026-09-20 由 6 收紧；分项仍为症状 ≤2 / 手法 ≤3 / 指导 ≤1，不随总数重分配）；Wiki 候选还必须达到**相关性阈值**——只收正向主题命中，仅通过适用范围校验的单元不注入；软预算 **24 KB**；仍受既有 20 条 / 64 KB 硬上限与单条 8000 字符约束 |
 | 按什么过滤硬件 | **架构 + 经审查的必需能力 + 软件环境要求**；不能只看普通 `tags` |
 | 没有 profiler 怎么办 | 可以选择待尝试方法、记录已观察结果；**不能把启发式推断写成已测得的瓶颈** |
 | 实施优先级 | ① 经验回流 ② 诊断证据判定 ③ 发布决策 ④ 扩大知识接入 |
 
-> 4 条 / 6 条 / 24 KB 是**建议的首版配置值，不是实验确定的最优值**。既有硬限制继续保留。
+> 4 条 / 3 条 / 24 KB 是**建议的首版配置值，不是实验确定的最优值**（6→3 是 2026-09-20 的操作者裁定）。既有硬限制继续保留。
 
 ### 6.3 三件事必须分开（核心设计原则）
 
@@ -455,7 +461,7 @@ Mission
 
 Provider 网络错误、会话启动失败，**不得**沉淀为「该算子实现失败」的经验。
 
-**KernelWiki ≤6 条**：内部配额 ≤2 症状页 + 3 手法页 + 1 兜底指导页；**没有合适内容时不补齐名额**。选择顺序固定：
+**KernelWiki ≤3 条**：内部配额 ≤2 症状页 + 3 手法页 + 1 指导页（分项不随总数重分配）；**没有合适内容时不补齐名额**，且**没有兜底档**——只有正向主题命中（失败/结构/症状/手法）的单元才可能注入，仅通过适用范围校验的已审页一律排除。选择顺序固定：
 
 ```
 当前失败直接相关 → 计算结构直接相关 → 症状假设相关 → 其他方法提示
@@ -887,7 +893,7 @@ node .operator-studio-local/probe/kernel-wiki-coverage.mjs         # 第 8.2 节
 
 - 第 3 节的「文档与代码不一致」是**实测结论**，但仓库里的过时文档（README / GOAL / 旧 handoff 的 S3 与 T7）**尚未修改**——需要一次专门的文档订正
 - 本文档中所有「已实测」「复算」标注的数字都可用 10.5 节的命令复现；凡未标注的推断均在 12.1 列出
-- 设计权威是第 6 节的专家裁定；其中的 4 条 / 6 条 / 24 KB 是**建议首版配置值，不是实验最优值**
+- 设计权威是第 6 节的专家裁定；其中的 4 条 / 3 条 / 24 KB 是**建议首版配置值，不是实验最优值**（Wiki 6→3 与取消兜底档为 2026-09-20 的操作者裁定，见 PHASE3_WIKI_CONTRACT.md 的 Amendment 一节）
 
 ---
 
@@ -897,7 +903,7 @@ node .operator-studio-local/probe/kernel-wiki-coverage.mjs         # 第 8.2 节
 
 | 文档 | 内容 |
 |---|---|
-| `原型文档.md` | **产品规格书**（Prototype Specification v2）。四个核心部分、8 项必须覆盖、暂不覆盖范围、完整产品闭环 |
+| [docs/原型文档.md](../原型文档.md) | **产品规格书**（Prototype Specification v2）。四个核心部分、8 项必须覆盖、暂不覆盖范围、完整产品闭环 |
 | `docs/development/GENERIC_OPERATOR_GOAL.md` | 通用算子目标、共识、不变量、T1–T7 工作包；**注意 T7 的命名已过时** |
 | `docs/development/STATE_DOMAIN_GOAL.md` | 状态域目标 |
 | `README.md` | 项目入口；**注意「目标真机 C550」与「硬件命名约束」两节已过时** |
@@ -937,7 +943,7 @@ node .operator-studio-local/probe/kernel-wiki-coverage.mjs         # 第 8.2 节
 | `docs/development/TEMPORARY_CONSTRAINTS.md` | 临时开发约束（含「模块文档/边界测试/验证脚本必须同步更新」） |
 | `docs/development/operator-studio-team-briefing-15min.md` | 15 分钟团队讲稿 |
 | `docs/development/operator-studio-*.html` | 架构/模块边界/workflow 可视化（多套，含明暗主题截图与视觉校验） |
-| `handoffTUI.md`、`CLI系统对接需求文档.md`、`天数Runner算子测试操作手册.md` | 专题资料 |
+| [docs/development/handoffTUI.md](handoffTUI.md)、[docs/CLI系统对接需求文档.md](../CLI系统对接需求文档.md)、[docs/天数Runner算子测试操作手册.md](../天数Runner算子测试操作手册.md) | 专题资料 |
 | `.operator-studio-local/kernel-wiki/` | KernelWiki 源码克隆（34 MB，**不入库**，可对固定 commit 重建） |
 
 **文档很多且部分过时**：第 3 节列出的三处（README / GOAL / 旧 handoff）与代码相反，第 14 节第 8 项就是订正它们。在订正之前，**以代码和实测证据为准**。

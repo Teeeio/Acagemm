@@ -1,3 +1,4 @@
+import { runnerMatches } from './runner-aliases.mjs';
 import { candidateEvaluations } from './state-reference-data.mjs';
 
 import { isMaximizeMission } from './mission-objective.mjs';
@@ -532,14 +533,48 @@ export function runAutomaticAdoption(state, note = 'Accept Gate 全部通过，�
   const isCodexCandidate = isManagedWorkspaceRuntimeMode(state.agent?.runtimeKind);
   const { gate, decision } = adoptionGateFor(state, candidate, candidateId);
   if (gate?.decision && !decision) return state;
-  if (state.decisionReview?.status === 'awaiting_review' || !candidateId || (isCodexCandidate && (!candidate?.patchDigest || gate?.passed !== true))) return state;
-  // 决策存在时只认真实 adoption 字段：等待外部验证 / 阻塞绝不自动采用。
-  if (isPlainObject(decision) && decision.adoption?.status !== 'allowed') return state;
+  // §9 splits three questions that used to collapse into one verdict. Adoption
+  // (the mission target) is `decision.adoption`; publication is
+  // `decision.publication`; whether this candidate may replace current best is
+  // `decision.progress`. A strictly better candidate short of the target is
+  // retained as the new current best without being adopted and without becoming
+  // publishable. A decision recorded before `progress` existed makes no such
+  // claim, so the conservative reading is "not retainable".
+  const decisionAccepts = isPlainObject(decision) && decision.adoption?.status === 'allowed';
+  const retainedProgress = isPlainObject(decision)
+    && decision.adoption?.status !== 'allowed'
+    && decision.progress?.status === 'improved_current_best'
+    && decision.progress?.retainable === true;
+  // On a managed runtime the flat Gate stays a second, independent signal: a
+  // decision that says `allowed` while the Gate that produced it reports failure
+  // must not be auto-adopted. Retention is deliberately not gated on it — a
+  // strictly-better-but-below-target candidate legitimately fails the flat Gate's
+  // required target rule, so requiring `gate.passed` there would make retention
+  // unreachable on exactly the runtimes it exists for. Retention rides on the
+  // decision's own `progress` claim instead, which only a full Gate evaluation
+  // produces. With no decision at all, the flat Gate is the only evidence there is.
+  const gateAccepts = isPlainObject(decision)
+    ? (decisionAccepts && (!isCodexCandidate || gate?.passed === true)) || retainedProgress
+    : gate?.passed === true;
+  if (state.decisionReview?.status === 'awaiting_review' || !candidateId
+    || (isCodexCandidate && !candidate?.patchDigest)
+    || !gateAccepts) return state;
   const mission = state.missions?.find((item) => item.id === state.activeMissionId) || {};
   const maximizeObjective = isMaximizeMission({ ...mission, objective: state.objective || mission.objective, goal: mission.goal });
-  const resolvedAt = markCandidateAccepted(state, note, 'policy');
-  state.stage = maximizeObjective ? 'evidence' : 'curation';
-  const primaryMeasurement = state.benchmark?.result?.benchmark?.[0];
+  const retainedNote = retainedProgress
+    ? `${note}（严格优于 current best，但未达任务最终目标：保留为新的当前最佳，不授权发布）`
+    : note;
+  const resolvedAt = markCandidateAccepted(state, retainedNote, 'policy');
+  // Only a candidate that actually met the mission target advances the stage. A
+  // retained stage improvement leaves the stage alone so the mission keeps
+  // optimizing towards the target instead of reporting itself finished.
+  if (decisionAccepts || !isPlainObject(decision)) state.stage = maximizeObjective ? 'evidence' : 'curation';
+  const currentMeasurements = state.benchmark?.result?.benchmark || [];
+  const frozenTestSpec = mission.semanticSnapshot?.testSpec || state.testMatrix?.testSpec;
+  const primaryProfile = frozenTestSpec?.benchmark?.primaryProfile;
+  const primaryMeasurement = frozenTestSpec?.acceptancePolicy
+    ? currentMeasurements.find(item => item.profile === primaryProfile && runnerMatches(item.environment, mission.hardware?.[0]))
+    : currentMeasurements[0];
   // 真实硬件事实与“可正式发布”是两个独立维度：verified 只由 publication allowed 决定，
   // liveHardware 只陈述执行分类。旧无 decision 一律不可发布授权。
   const publicationAllowed = isPlainObject(decision) ? decision.publication?.status === 'allowed' : false;
@@ -554,6 +589,10 @@ export function runAutomaticAdoption(state, note = 'Accept Gate 全部通过，�
     value: primaryMeasurement ? `${primaryMeasurement.value} ${primaryMeasurement.unit}` : '--',
     improvement: candidate.delta || 'new',
     status: 'active',
+    // Why this candidate is the current best: `accepted` means it met the mission
+    // target, `round_improvement` means it only strictly beat the previous best.
+    // Publication is unaffected — `verified` below remains the only grant.
+    retainedAs: retainedProgress ? 'round_improvement' : 'accepted',
     evidenceSource: (isPlainObject(decision) && decision.execution?.source) || gate.evidenceSource || 'unknown',
     verified: publicationAllowed,
     liveHardware: realHardware,
@@ -563,6 +602,9 @@ export function runAutomaticAdoption(state, note = 'Accept Gate 全部通过，�
       profile: measurement.profile || measurement.environment,
       value: measurement.value,
       unit: measurement.unit || 'us',
+      environment: measurement.environment || null,
+      ...(Object.hasOwn(measurement, 'settled') ? { settled: measurement.settled } : {}),
+      ...(Object.hasOwn(measurement, 'settlements') ? { settlements: structuredClone(measurement.settlements) } : {}),
     })),
   };
   // 保留原 review Gate 及其结论；仅在决策确属当前候选/运行时放入同一克隆。
@@ -572,21 +614,44 @@ export function runAutomaticAdoption(state, note = 'Accept Gate 全部通过，�
   state.decisionReview = {
     ...createDecisionReviewState('resolved'),
     candidateId,
-    recommendation: 'adopt',
+    // A retained stage improvement is not an adoption: the mission target was not
+    // met, so the recommendation stays the Gate's own verdict and the resolution
+    // says `retain`. Recording it as `adopt` would report the round as adopted in
+    // the round ledger and in the experience study's `firstRoundOutcome`.
+    recommendation: retainedProgress ? 'reference' : 'adopt',
     gate: reviewGate,
     evidenceDecision: decisionClone,
-    resolution: { outcome: 'adopt', source: 'policy', note, resolvedAt },
+    resolution: { outcome: retainedProgress ? 'retain' : 'adopt', source: 'policy', note: retainedNote, resolvedAt },
     resolvedAt,
   };
   state.knowledgeMaintenance = createKnowledgeMaintenanceState('ready');
+  // A retained stage improvement is not an adoption: nothing reached the mission
+  // target, so the agent must not report itself finished and the message must not
+  // claim the Gate was passed.
+  const targetMet = !retainedProgress;
   state.agent = {
     ...state.agent,
-    status: maximizeObjective ? 'completed' : 'executing',
-    phase: maximizeObjective ? 'Accept Gate 自动采用，继续优化' : 'Accept Gate 自动采用',
+    status: targetMet && maximizeObjective ? 'completed' : 'executing',
+    phase: retainedProgress
+      ? '候选未达任务最终目标，保留为新的当前最佳，继续优化'
+      : maximizeObjective ? 'Accept Gate 自动采用，继续优化' : 'Accept Gate 自动采用',
     currentAction: null,
-    messages: [...(state.agent?.messages || []), { id: `auto-adopt-${Date.now()}`, phase: 'decision', status: 'completed', title: `Accept Gate 已自动采用 ${candidateId}`, detail: `${gate.passedRules?.length || 0} / ${gate.evaluatedRules || gate.passedRules?.length || 0} 条必需规则通过 · current best 已更新${maximizeObjective ? ' · Mission 继续优化' : ''}`, time: '刚刚' }],
+    messages: [...(state.agent?.messages || []), {
+      id: `auto-adopt-${Date.now()}`,
+      phase: 'decision',
+      status: 'completed',
+      title: retainedProgress ? `${candidateId} 未达任务最终目标，保留为新的当前最佳` : `Accept Gate 已自动采用 ${candidateId}`,
+      detail: retainedProgress
+        ? `严格优于 current best · 未达任务最终目标 · 不授权发布 · Mission 继续优化`
+        : `${gate.passedRules?.length || 0} / ${gate.evaluatedRules || gate.passedRules?.length || 0} 条必需规则通过 · current best 已更新${maximizeObjective ? ' · Mission 继续优化' : ''}`,
+      time: '刚刚',
+    }],
   };
-  appendRuntimeEvent(state, 'decision.auto_adopted', { candidate: candidateId, policyId: state.decisionReview.policy.id, passedRules: gate.passedRules || [], gate, objectiveMode: maximizeObjective ? 'maximize' : 'gate' }, { kind: 'policy', mode: 'client' });
-  addAuditEvent(state, maximizeObjective ? 'Accept Gate 自动采用候选，继续优化' : 'Accept Gate 自动采用候选', `${candidateId} · ${gate.passedRules?.length || 0}/${gate.evaluatedRules || gate.passedRules?.length || 0} required rules passed`, 'green', 'ShieldCheck');
+  appendRuntimeEvent(state, 'decision.auto_adopted', { candidate: candidateId, retainedAs: state.currentBest.retainedAs, policyId: state.decisionReview.policy.id, passedRules: gate.passedRules || [], gate, objectiveMode: maximizeObjective ? 'maximize' : 'gate' }, { kind: 'policy', mode: 'client' });
+  addAuditEvent(state, retainedProgress
+    ? '候选未达任务最终目标，保留为新的当前最佳'
+    : maximizeObjective ? 'Accept Gate 自动采用候选，继续优化' : 'Accept Gate 自动采用候选', retainedProgress
+    ? `${candidateId} · 严格优于 current best · 未达任务最终目标 · 不授权发布`
+    : `${candidateId} · ${gate.passedRules?.length || 0}/${gate.evaluatedRules || gate.passedRules?.length || 0} required rules passed`, retainedProgress ? 'ochre' : 'green', 'ShieldCheck');
   return state;
 }

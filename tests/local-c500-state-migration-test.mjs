@@ -6,6 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { migrateLocalC500TesterState } from '../client-runtime/local-c500-state-migration.mjs';
 import { LOCAL_C500_RUNTIME_CONTRACT_VERSION } from '../client-runtime/local-c500-runtime-contract.mjs';
+import {trackOwnedFixtureChild,stopOwnedFixtureChild,assertOwnedTemporaryRoot} from './owned-fixture-lifecycle.mjs';
 
 const legacyState = () => ({
   activeMissionId: 'MIS_LEGACY_C500',
@@ -151,8 +152,9 @@ const environment = {
   OPERATOR_LOCAL_C500_DIR: path.join(integrationRoot, 'tasks'),
 };
 Object.assign(process.env, environment);
-const { createProductState, saveState } = await import(`../client-runtime/state-store.mjs?migration-integration=${Date.now()}`);
+const { createProductState, createMission, saveState } = await import(`../client-runtime/state-store.mjs?migration-integration=${Date.now()}`);
 const persisted = createProductState();
+createMission(persisted, { goal: '优化 MLA Paged KV Cache 在 C550 上的 small batch 延迟', operator: 'mla_paged_attention', repository: 'mla-kernels', hardware: ['C550', 'CUDA'] });
 const persistedMission = persisted.missions.find((mission) => mission.id === persisted.activeMissionId);
 persistedMission.testScenario = { id: 'mla-three-round', hardwareMockOnly: true };
 persistedMission.sourcePolicy = { mode: 'agent-research-only', strictZeroSource: true };
@@ -161,6 +163,12 @@ persistedMission.researchAgent = structuredClone(legacyState().researchAgent);
 persisted.iterationStats = structuredClone(persistedMission.iterationStats);
 persisted.researchAgent = structuredClone(persistedMission.researchAgent);
 await saveState(persisted);
+// Finish the fixture's owned Git initialization before the unchanged health
+// readiness deadline begins; do not abort a cold workspace copy mid-command.
+const {ensureMissionWorkspace}=await import('../client-runtime/state-workspace.mjs');
+await ensureMissionWorkspace(persistedMission.id,persistedMission.repository,{
+  projectRoot:persistedMission.projectRoot,sourceRoot:persistedMission.sourceRoot,
+});
 
 const child = spawn(process.execPath, ['client-runtime/local-server.mjs'], {
   cwd: path.resolve(import.meta.dirname, '..'),
@@ -169,6 +177,7 @@ const child = spawn(process.execPath, ['client-runtime/local-server.mjs'], {
   windowsHide: true,
 });
 let stderr = '';
+trackOwnedFixtureChild(child);
 child.stderr.on('data', (chunk) => { stderr += chunk.toString(); });
 try {
   let health = null;
@@ -192,11 +201,8 @@ try {
   const secondSnapshot = await fetch(`http://127.0.0.1:${port}/api/state`).then((entry) => entry.json());
   assert.equal(secondSnapshot.state.runtimeEvents.filter((event) => event.type === 'mission.source_policy_migrated').length, 1);
 } finally {
-  child.kill('SIGTERM');
-  await Promise.race([
-    new Promise((resolve) => child.once('exit', resolve)),
-    new Promise((resolve) => setTimeout(resolve, 3_000)),
-  ]);
+  await stopOwnedFixtureChild(child);
+  assertOwnedTemporaryRoot(integrationRoot);
   await rm(integrationRoot, { recursive: true, force: true });
 }
 

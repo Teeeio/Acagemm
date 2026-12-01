@@ -27,12 +27,13 @@ try {
   assert.equal(output.loopStatus, 'needs_human');
   assert.equal(output.reason, 'state_snapshot_corrupt');
   assert.equal(output.code, 'STATE_SNAPSHOT_CORRUPT');
-  assert.equal(output.missionCode, 'STATE_SNAPSHOT_CORRUPT');
+  assert.equal(output.missionCode, undefined, 'global corruption recovery must not invent a replacement Mission');
   const entries = await readdir(dataDir);
   assert.equal(entries.some((entry) => entry.startsWith('mock-db.json.corrupt-')), true);
   const recovered = JSON.parse(await readFile(path.join(dataDir, 'mock-db.json'), 'utf8'));
   assert.equal(recovered.workflowFailure.code, 'STATE_SNAPSHOT_CORRUPT');
-  assert.equal(recovered.missions.find((mission) => mission.id === recovered.activeMissionId).workflowFailure.code, 'STATE_SNAPSHOT_CORRUPT');
+  assert.deepEqual(recovered.missions, []);
+  assert.equal(recovered.activeMissionId, null);
 } finally {
   await rm(storageRoot, { recursive: true, force: true });
 }

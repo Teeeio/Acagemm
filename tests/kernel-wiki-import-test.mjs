@@ -756,3 +756,103 @@ try {
   assert.ok(path.basename(resolved).startsWith('operator-wiki-import-test-'));
   await fs.rm(resolved, { recursive: true, force: true });
 }
+
+// BEGIN unified-knowledge-p2 independent pure import checks.
+// Read-only public-contract fixtures; no production implementation was read.
+{
+  const { KNOWLEDGE_IMPORT_SCHEMA_VERSION, previewKnowledgeImport: preview, applyKnowledgeImport: apply } = await import('../client-runtime/kernel-wiki-import.mjs');
+  const { emptyExperienceStore: empty, appendExperience: append, updateExperience: update, retrieveExperienceContext: retrieve, validateExperienceContext: validateContext } = await import('../client-runtime/experience-contract.mjs');
+  const NOW = '2026-10-20T06:00:00.000Z', LATER = '2026-10-20T06:01:00.000Z';
+  const copy = value => structuredClone(value), d = char => char.repeat(64);
+  const scope = () => ({ tags: [], hardware: ['cpu'], dtype: ['float32'], shape: { M: 8, N: 32 }, operator: 'reduce_sum' });
+  const metadata = () => ({ schemaVersion: 'operator-studio.knowledge-metadata/v1', type: 'method',
+    provenance: { sourceType: 'official-document', sources: [{ reference: 'source://official/p2', version: 'v1', digest: d('a') }], processing: [{ method: 'machine', actor: 'p2-extractor', reference: 'artifact://p2-extract', digest: d('b') }] },
+    review: { status: 'reviewed', reviewer: 'p2-maintainer', reviewedAt: NOW }, applicability: { structures: ['row-reduction'], dtypes: ['float32'], layouts: ['contiguous'], hardware: ['cpu'], architectures: [], capabilities: [], software: [], shape: [{ dimension: 'N', min: 16, max: 64, divisibleBy: 16 }] },
+    procedure: { action: 'Change one tile width.', expectedObservation: 'Compare same-spec latency and storage.', failureCondition: 'Wrong result or unusable measurements.', validationMethod: 'Retain full independent correctness and performance checks.' }, relations: [] });
+  const entry = (key = 'tile-width') => ({ key, title: 'One-variable tiling guidance', content: 'A bounded reference suggestion; no measured benefit is asserted.', scope: scope(), knowledgeMetadata: metadata(), evidenceRefs: ['artifact://p2-original-material'] });
+  const material = (key = 'official-p2') => ({ schemaVersion: 'operator-studio.knowledge-import/v1', sourceKey: key, entries: [entry()] });
+  const identity = (more = {}) => ({ projectId: 'p2-project', author: 'p2-maintainer', now: NOW, ...more });
+  const current = (s, id) => s.records.filter(row => row.id === id).at(-1);
+  const domainError = error => { assert.ok(error instanceof Error); assert.match(String(error.code ?? ''), /^[A-Z][A-Z0-9_]+$/); return true; };
+  const reject = (s, fn, expected) => { const before = JSON.stringify(s); assert.throws(fn, typeof expected === 'function' ? expected : expected ? error => error.code === expected : domainError); assert.equal(JSON.stringify(s), before, 'failed pure import cannot leave an earlier unit appended'); };
+  const conflicts = (s, fn) => reject(s, fn, 'KNOWLEDGE_IMPORT_PREVIEW_CONFLICT');
+  const actionIs = (action, value) => assert.ok(Object.values(action).includes(value), `documented action must describe ${value}`);
+  const priorFailed = failed, priorPassed = passed;
+
+  await test('P2 material preview is read-only deterministic and binds source project revision author and actions', async () => {
+    assert.equal(KNOWLEDGE_IMPORT_SCHEMA_VERSION, 'operator-studio.knowledge-import/v1');
+    const s = empty(), input = material(), before = JSON.stringify(s), source = JSON.stringify(input), p = preview(s, input, identity());
+    assert.equal(JSON.stringify(s), before); assert.equal(JSON.stringify(input), source); assert.deepEqual(preview(s, input, identity()), p);
+    assert.equal(p.projectId, 'p2-project'); assert.equal(p.repositoryRevision, 0); assert.equal(p.author, 'p2-maintainer');
+    assert.equal(typeof p.materialDigest, 'string'); assert.ok(p.materialDigest.length); assert.equal(typeof p.previewDigest, 'string'); assert.ok(p.previewDigest.length);
+    assert.equal(p.actions.length, 1); assert.equal(p.actions[0].key, 'tile-width'); assert.equal(typeof p.actions[0].id, 'string'); assert.equal(p.actions[0].toVersion, 1); actionIs(p.actions[0], 'create');
+    const changed = copy(input); changed.entries[0].content += ' Content revision.';
+    assert.notEqual(preview(s, changed, identity()).materialDigest, p.materialDigest);
+    assert.notEqual(preview(s, input, identity({ author: 'other-author' })).previewDigest, p.previewDigest);
+    assert.notEqual(preview(s, input, identity({ projectId: 'other-project' })).previewDigest, p.previewDigest);
+    const anotherSource = material('another-source'); assert.notEqual(preview(s, anotherSource, identity()).actions[0].id, p.actions[0].id);
+    assert.equal(JSON.stringify(s), before);
+  });
+
+  await test('P2 pure apply creates fresh-preview no-op and appends content versions without provenance rewriting', async () => {
+    const s = empty(), input = material(), firstPreview = preview(s, input, identity()), first = apply(s, input, firstPreview, identity());
+    assert.equal(first.changed, true); assert.equal(first.result.created, 1); assert.equal(first.result.updated, 0); assert.equal(first.result.unchanged, 0);
+    const id = firstPreview.actions[0].id, v1 = copy(current(s, id)), prefix = JSON.stringify(s.records);
+    assert.equal(v1.source, 'human'); assert.equal(v1.kind, 'guidance'); assert.equal(v1.visibility, 'project'); assert.equal(v1.version, 1); assert.equal(v1.verification.publishable, false);
+    assert.equal(v1.knowledgeMetadata.provenance.processing[0].method, 'machine'); assert.deepEqual(v1.knowledgeMetadata.provenance, input.entries[0].knowledgeMetadata.provenance);
+    const fresh = preview(s, input, identity()), before = JSON.stringify(s); actionIs(fresh.actions[0], 'unchanged'); const noOp = apply(s, input, fresh, identity());
+    assert.equal(noOp.changed, false); assert.equal(noOp.result.created, 0); assert.equal(noOp.result.updated, 0); assert.equal(noOp.result.unchanged, 1); assert.equal(JSON.stringify(s), before);
+    const revised = copy(input); revised.entries[0].content += ' Narrower explanation.';
+    revised.entries[0].knowledgeMetadata.provenance.sources.push({ reference: 'source://official/p2-update', version: 'v2', digest: d('c') });
+    revised.entries[0].knowledgeMetadata.provenance.processing.push({ method: 'human', actor: 'second-reviewer' });
+    const next = preview(s, revised, identity({ now: LATER })); assert.equal(next.actions[0].id, id); actionIs(next.actions[0], 'update'); assert.equal(next.actions[0].fromVersion, 1); assert.equal(next.actions[0].toVersion, 2);
+    const updated = apply(s, revised, next, identity({ now: LATER })); assert.equal(updated.changed, true); assert.equal(updated.result.updated, 1);
+    assert.equal(current(s, id).version, 2); assert.equal(JSON.stringify(s.records.slice(0, -1)), prefix); assert.deepEqual(s.records[0], v1);
+    assert.deepEqual(current(s, id).knowledgeMetadata.provenance.sources.slice(0, 1), v1.knowledgeMetadata.provenance.sources);
+    assert.deepEqual(current(s, id).knowledgeMetadata.provenance.processing.slice(0, 1), v1.knowledgeMetadata.provenance.processing);
+    assert.equal(current(s, id).knowledgeMetadata.provenance.processing[0].method, 'machine');
+    update(s, id, { status: 'archived' }, { projectId: 'p2-project', expectedVersion: 2 }, { now: LATER });
+    const archived = JSON.stringify(s); const archivedPreview = preview(s, revised, identity({ now: LATER })); const retained = apply(s, revised, archivedPreview, identity({ now: LATER }));
+    assert.equal(retained.changed, false); assert.equal(current(s, id).status, 'archived'); assert.equal(JSON.stringify(s), archived);
+    const removed = material(); removed.entries = []; const removalPreview = preview(s, removed, identity({ now: LATER })); apply(s, removed, removalPreview, identity({ now: LATER })); assert.equal(current(s, id).status, 'archived');
+  });
+
+  await test('P2 preview identity conflicts fail with 409 before any pure mutation', async () => {
+    const s = empty(), input = material(), p = preview(s, input, identity());
+    const changed = copy(input); changed.entries[0].content += ' changed'; conflicts(s, () => apply(s, changed, p, identity()));
+    conflicts(s, () => apply(s, input, p, identity({ author: 'other-author' }))); conflicts(s, () => apply(s, input, p, identity({ projectId: 'other-project' })));
+    const tampered = copy(p); tampered.actions[0].toVersion = 99; conflicts(s, () => apply(s, input, tampered, identity()));
+    const wrongDigest = copy(p); wrongDigest.previewDigest = '0'.repeat(64); conflicts(s, () => apply(s, input, wrongDigest, identity()));
+    const oldRevision = s.revision; s.revision += 1; conflicts(s, () => apply(s, input, p, identity())); assert.equal(s.revision, oldRevision + 1);
+  });
+
+  await test('P2 later item failure leaves no earlier pure append and stable source ownership cannot be stolen', async () => {
+    const s = empty(), input = material(); input.entries.push(entry('second-unit')); const p = preview(s, input, identity());
+    const collisionId = p.actions.find(action => action.key === 'second-unit').id;
+    append(s, { projectId: 'p2-project', title: 'Ordinary record owns this id', content: 'This is not an imported record.', author: 'other', scope: scope() }, { id: collisionId, now: NOW });
+    reject(s, () => apply(s, input, p, identity())); assert.equal(s.records.length, 1); assert.equal(s.records.some(row => row.id === p.actions.find(action => action.key === 'tile-width').id), false);
+    const owned = empty(), original = material(), op = preview(owned, original, identity()); apply(owned, original, op, identity());
+    const stolen = copy(original); stolen.entries[0].knowledgeMetadata.provenance.sources[0].reference = 'source://foreign/takeover';
+    reject(owned, () => preview(owned, stolen, identity()));
+    const missingOwnership = copy(owned); missingOwnership.records[0].evidenceRefs = original.entries[0].evidenceRefs;
+    reject(missingOwnership, () => preview(missingOwnership, original, identity()));
+  });
+
+  await test('P2 strict canonical materials reject normalization guesses and preserve old frozen contexts', async () => {
+    const s = empty(); append(s, { projectId: 'p2-project', title: 'Original advice', content: 'Preserve old frozen identity.', author: 'legacy', scope: scope() }, { id: 'P2_LEGACY', now: NOW });
+    const context = retrieve(s, { projectId: 'p2-project', missionId: 'p2-mission', roundId: 'p2-round', scope: scope() }, { now: NOW }); const originalContext = JSON.stringify(context), originalRecord = JSON.stringify(s.records[0]);
+    const badEdits = [m => { delete m.entries[0].scope.tags; }, m => { delete m.entries[0].scope.hardware; }, m => { m.entries[0].scope.hardware = ['CPU']; },
+      m => { m.entries[0].title = ' padded title '; },
+      m => { m.entries[0].knowledgeMetadata.procedure.action = ' padded action '; }, m => { m.entries[0].evidenceRefs = [' spaced-ref ']; }];
+    for (const edit of badEdits) { const bad = material(); edit(bad); reject(s, () => preview(s, bad, identity()), 'KNOWLEDGE_IMPORT_INVALID'); }
+    for (const edit of [m => { m.entries[0].knowledgeMetadata.applicability.hardware = ['CPU']; }, m => { m.entries[0].knowledgeMetadata = null; }, m => { delete m.entries[0].knowledgeMetadata.applicability.architectures; }]) {
+      const bad = material(); edit(bad); reject(s, () => preview(s, bad, identity()), error => { assert.equal(error.status, 400); return domainError(error); });
+    }
+    const valid = material(); apply(s, valid, preview(s, valid, identity()), identity());
+    assert.equal(JSON.stringify(s.records[0]), originalRecord); assert.equal(validateContext(context), context); assert.equal(JSON.stringify(context), originalContext);
+    assert.equal(context.items.some(row => row.kind === 'annotation' || Object.hasOwn(row, 'knowledgeMetadata')), false);
+  });
+  if (failed > priorFailed) process.exitCode = 1;
+  console.log(`Unified P2 pure import: ${passed - priorPassed} passed, ${failed - priorFailed} failed; CPU data checks only.`);
+}
+// END unified-knowledge-p2 independent pure import checks.

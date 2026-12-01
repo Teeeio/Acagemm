@@ -1,4 +1,5 @@
 import path from 'node:path';
+import { assertResourcesReleased } from '../cancellation-contract.mjs';
 
 const applicationError = (message, status, code) => {
   const error = new Error(message);
@@ -109,6 +110,47 @@ export const createProjectsService = ({
       projectId: project.id,
     });
     return { state: await persistState(state), project };
+  };
+
+  const importSource = async (input = {}) => {
+    if (!input || typeof input !== 'object' || Array.isArray(input)
+      || (input.name !== undefined && typeof input.name !== 'string')
+      || (input.activate !== undefined && typeof input.activate !== 'boolean')) {
+      throw applicationError('导入参数格式无效。', 400, 'PROJECT_IMPORT_INPUT_INVALID');
+    }
+    if (typeof workspace.importSourceRepository !== 'function') {
+      throw applicationError('当前 Workspace 端口不支持本地源码导入。', 503, 'PROJECT_IMPORT_UNAVAILABLE');
+    }
+    // Do not mutate a live repository snapshot before import/layout succeeds.
+    const state = structuredClone(await loadState());
+    const previousProjectId = state.activeProjectId;
+    // Import is independent of the active Mission's pause and start budget;
+    // only unresolved execution-resource release blocks its filesystem effects.
+    assertResourcesReleased(state);
+    const imported = await workspace.importSourceRepository({
+      sourceRepository: input.sourceRepository,
+      root: input.root,
+      registeredRoots: state.projects.map((project) => project.root || project.repository),
+    });
+    try {
+      const project = projectState.createProject(state, {
+        name: input.name,
+        root: imported.root,
+        repository: imported.repository,
+        sourceRoot: imported.sourceRoot,
+        runtimeRoot: imported.runtimeRoot,
+        layout: 'three-layer',
+      });
+      project.sourceImport = imported.sourceImport;
+      if (input.activate === false) state.activeProjectId = previousProjectId;
+      await ensureProjectLayout({
+        root: imported.root, repository: imported.repository, sourceRoot: imported.sourceRoot, projectId: project.id,
+      });
+      return { state: await persistState(state), project };
+    } catch (error) {
+      try { await imported.rollback(); } catch (cleanupError) { cleanupError.cause = error; throw cleanupError; }
+      throw error;
+    }
   };
 
   const sources = async (projectId) => {
@@ -294,5 +336,5 @@ export const createProjectsService = ({
     return { state: saved, project, backupRuntime: await filesystem.directoryExists(backupRuntime) ? backupRuntime : null };
   };
 
-  return Object.freeze({ list, create, sources, select, update, remove, bootstrap, reinitialize });
+  return Object.freeze({ list, create, importSource, sources, select, update, remove, bootstrap, reinitialize });
 };

@@ -1,0 +1,120 @@
+{
+  "schema": "acagemm.ascend910b-remote.cpu-verification/v1",
+  "recordedAt": "2026-10-11T09:04:10.966854+00:00",
+  "scope": "New Ascend910B remote execution-package/operator-test transport only; no shared composition files modified",
+  "tests": [
+    {
+      "command": [
+        "node",
+        "--test",
+        "tests/ascend910b-remote/remote-worker-test.mjs"
+      ],
+      "exitCode": 0,
+      "passed": 13,
+      "failed": 0,
+      "durationMs": 1309.962,
+      "evidence": "Observed final local tool run; in-memory HTTP and CPU ports. Real durable backend used only for pre-start operations."
+    },
+    {
+      "command": [
+        "node",
+        "tests/execution-package-store-test.mjs"
+      ],
+      "exitCode": 0,
+      "elapsedSeconds": 3.671,
+      "output": "[execution-package-store] 50 content/admission/backend/timeout checks passed (contract doubles; no OS isolation claim)\n"
+    },
+    {
+      "command": [
+        "node",
+        "tests/operator-test-queue-test.mjs"
+      ],
+      "exitCode": 0,
+      "elapsedSeconds": 0.313,
+      "output": "[operator-test-queue] submit, serial processing, persistence, and cancellation passed\n"
+    },
+    {
+      "command": [
+        "python",
+        "-I",
+        "-B",
+        "tools/ascend910b/test_runner.py"
+      ],
+      "exitCode": 0,
+      "elapsedSeconds": 18.593,
+      "output": "test_cache_and_logs_precede_runtime_initialization (__main__.CpuExecutionTests.test_cache_and_logs_precede_runtime_initialization) ... ok\ntest_candidate_exception_is_not_dependency_failure (__main__.CpuExecutionTests.test_candidate_exception_is_not_dependency_failure) ... ok\ntest_complete_frozen_matrix_and_binding_cpu_simulation (__main__.CpuExecutionTests.test_complete_frozen_matrix_and_binding_cpu_simulation) ... ok\ntest_cpp_loader_uses_installed_npu_link_metadata_and_no_cuda (__main__.CpuExecutionTests.test_cpp_loader_uses_installed_npu_link_metadata_and_no_cuda) ... ok\ntest_cpu_fallback_rejected_for_real_npu_contract (__main__.CpuExecutionTests.test_cpu_fallback_rejected_for_real_npu_contract) ... ok\ntest_entrypoint_digest_drift_fails (__main__.CpuExecutionTests.test_entrypoint_digest_drift_fails) ... ok\ntest_environment_restored_and_cache_is_task_owned (__main__.CpuExecutionTests.test_environment_restored_and_cache_is_task_owned) ... ok\ntest_invalid_timer_preserves_correctness (__main__.CpuExecutionTests.test_invalid_timer_preserves_correctness) ... ok\ntest_malformed_task_and_missing_oracle_env_persist_failure (__main__.CpuExecutionTests.test_malformed_task_and_missing_oracle_env_persist_failure) ... ok\ntest_mismatch_preserves_executed_prefix_and_no_benchmark (__main__.CpuExecutionTests.test_mismatch_preserves_executed_prefix_and_no_benchmark) ... ok\ntest_missing_cases_and_profile_not_reduced (__main__.CpuExecutionTests.test_missing_cases_and_profile_not_reduced) ... ok\ntest_missing_dependency_replaces_stale_success (__main__.CpuExecutionTests.test_missing_dependency_replaces_stale_success) ... ok\ntest_native_observer_preserves_throw_and_ignores_oracle (__main__.CpuExecutionTests.test_native_observer_preserves_throw_and_ignores_oracle) ... ok\ntest_native_source_without_load_cannot_pass (__main__.CpuExecutionTests.test_native_source_without_load_cannot_pass) ... ok\ntest_oracle_failure_not_candidate_failure (__main__.CpuExecutionTests.test_oracle_failure_not_candidate_failure) ... ok\ntest_prepared_dependency_drift_prevents_hardware_access (__main__.CpuExecutionTests.test_prepared_dependency_drift_prevents_hardware_access) ... ok\ntest_same_oracle_and_escape_refused_before_runtime (__main__.CpuExecutionTests.test_same_oracle_and_escape_refused_before_runtime) ... ok\ntest_same_run_entrypoint_drift_cannot_pass (__main__.CpuExecutionTests.test_same_run_entrypoint_drift_cannot_pass) ... ok\ntest_shape_dtype_mutation_and_profile_shape_rules_remain (__main__.CpuExecutionTests.test_shape_dtype_mutation_and_profile_shape_rules_remain) ... ok\ntest_swallowed_build_dependency_error_cannot_pass (__main__.CpuExecutionTests.test_swallowed_build_dependency_error_cannot_pass) ... ok\ntest_terminal_json_writes_use_atomic_replace (__main__.CpuExecutionTests.test_terminal_json_writes_use_atomic_replace) ... ok\ntest_explicit_index (__main__.DiscoveryTests.test_explicit_index) ... ok\ntest_hardware_disable_precedes_import (__main__.DiscoveryTests.test_hardware_disable_precedes_import) ... ok\ntest_metadata_preflight_never_imports_runtime (__main__.DiscoveryTests.test_metadata_preflight_never_imports_runtime) ... ok\ntest_missing_api_unavailable_and_dependency (__main__.DiscoveryTests.test_missing_api_unavailable_and_dependency) ... ok\ntest_selected_logical_device_not_zero (__main__.DiscoveryTests.test_selected_logical_device_not_zero) ... ok\ntest_wrong_target_and_invalid_index (__main__.DiscoveryTests.test_wrong_target_and_invalid_index) ... ok\n\n----------------------------------------------------------------------\nRan 27 tests in 16.706s\n\nOK\n"
+    },
+    {
+      "command": [
+        "node",
+        "--check",
+        "<each new .mjs>"
+      ],
+      "exitCode": 0,
+      "checkedFiles": 6
+    }
+  ],
+  "files": [
+    {
+      "path": "client-runtime/ascend910b-remote/client.mjs",
+      "sha256": "6c6a2ef8afce940c374b73b7d599edca3b0d80e040981347041cf0f1d3a4ac04",
+      "bytes": 7876
+    },
+    {
+      "path": "client-runtime/ascend910b-remote/composition.mjs",
+      "sha256": "48a8180866986eb717455c7cbab86a3ed78033bd5d900289a886a3e8acc0b1ec",
+      "bytes": 4389
+    },
+    {
+      "path": "client-runtime/ascend910b-remote/protocol.mjs",
+      "sha256": "19ec2f734a21b4e6baa0926c5f19cd65ed26868c6d73823aff6b0660bbd999a9",
+      "bytes": 1750
+    },
+    {
+      "path": "client-runtime/ascend910b-remote/README.md",
+      "sha256": "82751a2bc36e3fcb832acbf290be25bf9b854d7b6baba81e8af9e1adfa003179",
+      "bytes": 11169
+    },
+    {
+      "path": "client-runtime/ascend910b-remote/serve.mjs",
+      "sha256": "51eecc7f93a7a795198a55db13c016ab714994870ecdfd4a7064a604b4aa6ccf",
+      "bytes": 3975
+    },
+    {
+      "path": "client-runtime/ascend910b-remote/worker.mjs",
+      "sha256": "031f64e534e78fd9f968e9e3b9ca9ef4dc2725dcf304eb3427047b2fba65607f",
+      "bytes": 6318
+    },
+    {
+      "path": "tests/ascend910b-remote/.gitignore",
+      "sha256": "e98b489fc82363b3989c677a3dffa5bf13a21edfbb20581af7f1a32377273272",
+      "bytes": 9
+    },
+    {
+      "path": "tests/ascend910b-remote/README.md",
+      "sha256": "833d777c1ea5cf454e6e0b94e5efd939962129deb15e4e2cd631c8cd3dfc26d7",
+      "bytes": 1395
+    },
+    {
+      "path": "tests/ascend910b-remote/remote-worker-test.mjs",
+      "sha256": "9ef40fa597e647c9930228efacd2a43a039b2388c66c80a3ba65434f946395dc",
+      "bytes": 20476
+    }
+  ],
+  "limits": {
+    "hardwareAccepted": false,
+    "modelInvoked": false,
+    "sshStarted": false,
+    "realWorkerStarted": false,
+    "missionRun": false,
+    "fullReleaseSuiteRun": false,
+    "publishableEvidence": false
+  },
+  "remaining": [
+    "Approve and verify an existing SSH/stream-local route from Windows to the exact target container; browser file transfer is not worker transport.",
+    "Integration owner wires remote ports into existing local-server/Doctor without constructing a local NPU backend.",
+    "Validate private Unix socket and durable owner recovery on Linux.",
+    "Qualify exact device and observed version pins; validate real compile/load, timed NPU execution, supervisor cancellation and disconnect/restart reconciliation.",
+    "Run a formal generated-candidate Mission through freeze, real NPU evidence, Gate and next round."
+  ]
+}

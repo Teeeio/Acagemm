@@ -145,9 +145,15 @@ test('historical canonical stores without architecture validate with zero migrat
   const executionRecord = readExperiences(store, 'EXP_OLD_EXECUTION', { projectId: 'project-a' }).experience;
   assert.equal(Object.hasOwn(executionRecord.scope, 'architecture'), false);
   assert.equal(Object.hasOwn(executionRecord.evidence, 'architecture'), false);
+  assert.equal(Object.hasOwn(executionRecord.scope, 'operator'), false);
+  assert.deepEqual(executionRecord.scope.dtype, []);
+  assert.deepEqual(executionRecord.scope.shape, {});
 
   const context = retrieveExperienceContext(store, query({ hardware: ['nvidia-gpu'], architecture: ['sm86'] }), { now: LATER });
-  assert.deepEqual(context.items.map((item) => item.id).sort(), ['EXP_OLD_EXECUTION', 'EXP_OLD_HUMAN']);
+  assert.deepEqual(context.items.map((item) => item.id).sort(), ['EXP_OLD_HUMAN']);
+  assert.equal(context.items.some((item) => item.id === 'EXP_OLD_EXECUTION'), false,
+    'fresh retrieval must reject a hardware observation missing operator, dtype and concrete shape');
+  assert.equal(JSON.stringify(store), snapshot, 'fresh retrieval must not backfill or rewrite the historical canonical store');
 });
 
 test('frozen historical snapshots never gain an architecture attribute', () => {

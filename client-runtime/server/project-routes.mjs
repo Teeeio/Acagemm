@@ -14,6 +14,10 @@ export const createProjectRoutes = ({ json, readJson, projects }) => {
       json(response, 201, await projects.create(await readJson(request)));
       return true;
     }
+    if (request.method === 'POST' && url.pathname === '/api/projects/import') {
+      json(response, 201, await projects.importSource(await readJson(request)));
+      return true;
+    }
 
     const projectMatch = url.pathname.match(/^\/api\/projects\/([^/]+)$/);
     const selectMatch = url.pathname.match(/^\/api\/projects\/([^/]+)\/select$/);

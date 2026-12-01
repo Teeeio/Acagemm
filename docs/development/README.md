@@ -1,6 +1,18 @@
 # 开发文档入口
 
-> **最新入口（2026-09-15，Phase 3 软件批次）**：Phase 3（KernelWiki 导入器 + 确定性选择 +
+2026-10-28：[多算子异步优化实验计划与验收标准](ACAGEMM_ASYNC_PAPER_EXPERIMENT_PLAN_20261027.md)已修订：八算子分两个四任务工作集，固定候选真机回放十配对、真实模型闭环六配对，明确利用率采样、完整工作量、统计、消融和阶段机时上限。旧三组预实验零组完成全部工作量，保留为诊断证据；新计划及实施前置尚未通过实机验收。
+
+2026-10-12 最新 C500 接管：[GEMM 根因、逐算子历史结果与接续矩阵](../../output/c500-iteration-takeover-20261012/REPORT.md)。后续原件已证明 C500 实测运行发生；下方“本地准备/等待认证”是早期阶段记录，不能覆盖较新的六轮 Mission、冻结候选复验和量化证据。本次新实机优化仍受现有 MX 密码认证阻塞，尚未取得新性能收益。
+
+2026-10-12：昇腾暂时不可用，已暂停其连接与执行，优先接续沐曦 C500；恢复身份、证据边界与待补信息见 [暂停与恢复记录](ASCEND_PAUSE_C500_RESUME_20261012.md)。 完整入口、机器用法与云端原件索引见 [昇腾机器恢复 runbook](ASCEND_MACHINE_RECOVERY_RUNBOOK_20261012.md)；其中命令当前不执行。 [C500 本地准备与验证](C500_OFFLINE_PREPARATION_20261012.md)已完成，实机资格待核验。
+
+2026-10-08 后续 P0（目标配置与首轮经验检索）已完成软件验收；当前状态与使用入口见 [P0 清单](LOCAL_NVIDIA_HARNESS_TODO.md)。此项不改写下述报告中的历史实测失败，也不授予产品发布资格。
+
+本地 NVIDIA Harness 的计划、逐项状态与验证证据见 [开发与验证清单](LOCAL_NVIDIA_HARNESS_TODO.md)，当前进度以该清单为准。能力、实测结果与发布边界汇总在 [阶段交接](LOCAL_NVIDIA_HARNESS_HANDOFF.md)，其中标注待完成的工作不算已验收。
+
+本次 Goal 的演示汇报见 [33 页离线 HTML](LOCAL_NVIDIA_HARNESS_GOAL_REPORT.html)，包含产品目标、系统建设、算子与经验实测、保留限制及发布路线。支持翻页、目录、讲解备注和证据索引；结论截至 2026-10-05，编制于 2026-10-06。
+
+> **历史入口（2026-09-15，Phase 3 软件批次）**：Phase 3（KernelWiki 导入器 + 确定性选择 +
 > 现有生产 API/prepare 集成）的**软件实现**已独立验收并集成，生产实现提交
 > `bb3ddd5dfbe9285ec982c795ede04595edcf69cf`（其后仅由 Root 补充 review 主题词，生产代码未再改动，
 > `status.json` 已锁定）：新增 31 个用例（import 8 / selection 16 / runtime 7）通过，
@@ -9,6 +21,11 @@
 > `renderedBytes` 为 6 383 UTF-8 字节（**不是**完整 prompt 长度），
 > `publishable=false`。**本批无新的实机模型/GPU 运行**：新生产版本没有新增实机 E2E 或 N20，
 > 三条件（无经验 / 仅本地经验 / 本地+已审查 Wiki）收益**仍待验证**，本批不宣称性能或发布能力。
+> **2026-09-16 后续**：九个 slot 的受控实机研究已完成（九 slot 全部 `full_success` 且可比、
+> 19/19 模型观测、独立产物核验通过、`strictN20Passed=false`），三条件的**描述性** latency 排序
+> 已记录——**尚未验证的是收益的显著性，不是「跑过没有」**，该批次不要重跑。见
+> [`evidence/experience-study-20260915/status.json`](evidence/experience-study-20260915/status.json)
+> 与 [study runner 说明](../../scripts/run-experience-condition-study.md)。
 > 读者说明与必要 CLI/HTTP 用法见
 > [`PHASE3_WIKI_ACCEPTANCE.md`](PHASE3_WIKI_ACCEPTANCE.md)；单一事实源、全部计数与失败细节见
 > [`evidence/p3-wiki-20260915/status.json`](evidence/p3-wiki-20260915/status.json)。
@@ -66,6 +83,13 @@
 
 | 文档 | 回答的问题 | 更新时机 |
 |---|---|---|
+| [产品规格书](../原型文档.md) | 产品目标、原型范围与完整闭环 | 产品范围改变 |
+| [CLI 系统对接需求模板](../CLI系统对接需求文档.md) | 外部 CLI 的能力、接口与接入信息 | 接入资料补充 |
+| [天数 Runner 操作手册](../天数Runner算子测试操作手册.md) | 2026-08-17 历史接口与操作步骤 | 保留历史口径，当前接口另行验证 |
+| [旧 TUI 分支交接](handoffTUI.md) | 2026-09-03 TUI 分支的交接状态 | 历史记录，不作为当前分支操作要求 |
+| [历史交接文档归档](../archive/README.md) | 早期开发交接、设计与接口记录 | 收拢已有历史资料；当前实现另见本目录 |
+| `LOCAL_NVIDIA_HARNESS_TODO.md` | 本地 Harness 工作项、算子覆盖、独立复验与经验对照的当前状态 | 工作项状态或证据变化 |
+| `LOCAL_NVIDIA_HARNESS_HANDOFF.md` | 本阶段实际能力、优化与搜索效率、经验机制结论及其他平台前置条件 | 阶段结果与限制核对后 |
 | `ARCHITECTURE.md` | 系统如何分层，依赖可以指向哪里 | 生产链路或模块边界改变 |
 | `MODULE_OWNERSHIP.md` | 功能属于哪个模块，应该由谁主责 | 新增、拆分、合并或转移职责 |
 | `GENERIC_OPERATOR_GOAL.md` | 通用算子闭环、执行包与隔离环境的范围和验证记录 | 本轮实施/阻塞/验收变化 |

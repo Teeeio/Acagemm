@@ -4,7 +4,7 @@ export const promptExistingRuntime = async (conflict, { input = process.stdin, o
   if (input?.isTTY !== true || output?.isTTY !== true) return 'cancel';
   const lines = [
     '',
-    '检测到正在运行的 Operator Studio 实例：',
+    '检测到正在运行的 Acagemm 实例：',
     `  TUI PID: ${conflict.ownerPid}`,
     `  Runtime PID: ${conflict.runtimePid}`,
     `  模式: ${conflict.executionMode || 'unknown'} / ${conflict.mode || 'unknown'}`,

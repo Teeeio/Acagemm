@@ -8,6 +8,7 @@ const root = await mkdtemp(path.join(os.tmpdir(), 'operator-test-queue-'));
 const queuePath = path.join(root, 'queue.jsonl');
 let submitCount = 0;
 let pollCount = 0;
+let backendStartedAt = null;
 const fakeService = {
   async submit(payload) {
     submitCount += 1;
@@ -15,7 +16,8 @@ const fakeService = {
   },
   async get(taskId) {
     pollCount += 1;
-    if (pollCount % 2 === 1) return { taskId, status: 'running', progress: 50, logs: [{ sequence: 1, progress: 50, message: 'remote running' }] };
+    backendStartedAt ||= new Date().toISOString();
+    if (pollCount % 2 === 1) return { taskId, status: 'running', startedAt: backendStartedAt, progress: 50, logs: [{ sequence: 1, progress: 50, message: 'remote running' }] };
     return { taskId, status: 'completed', resourceRelease: { confirmed: true }, progress: 100, durationMs: 42, completedAt: new Date().toISOString(), logs: [{ sequence: 2, progress: 100, message: 'remote completed' }], result: { benchmark: [{ environment: 'C500', value: 41.8, unit: 'us' }] } };
   },
   async cancel() { return { status: 'cancelled', resourceRelease: { confirmed: true } }; },
@@ -40,6 +42,9 @@ try {
 
   const firstComplete = await queue.get(first.taskId);
   assert.equal(firstComplete.status, 'completed');
+  assert.equal(firstComplete.executionStartedAt, backendStartedAt, 'terminal response without a start preserves the observed backend time');
+  assert.ok(firstComplete.submittedAt);
+  assert.ok(firstComplete.submissionStartedAt);
   assert.equal(firstComplete.result.benchmark[0].environment, 'C500');
   const secondRunning = await queue.get(second.taskId);
   assert.equal(secondRunning.status, 'running');

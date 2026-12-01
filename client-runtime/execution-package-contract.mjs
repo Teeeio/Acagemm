@@ -4,8 +4,15 @@ import { createHash } from 'node:crypto';
 export const EXECUTION_PACKAGE_FORMAT = 'operator-execution-package/v1';
 export const EXECUTION_ADMISSION_FORMAT = 'operator-execution-admission/v1';
 export const EXECUTION_VALIDATOR_VERSION = 'package-policy/1';
+export const RELEASED_REFERENCE_ANALYSIS_MODE = 'released-reference/v1';
 const digestPattern = /^sha256:[a-f0-9]{64}$/;
 export const contentDigest = (bytes) => 'sha256:' + createHash('sha256').update(bytes).digest('hex');
+// Project roles only from already-verified frozen declarations. Path/schema
+// validation stays with the source store and execution manifest contracts.
+export const sourceFilesForRole = (mission = {}, role, candidate = {}) => [
+  mission.sourceFiles, mission.sourcePolicy?.sourceFiles,
+  mission.implementation?.sourceFiles, candidate.sourceFiles,
+].flatMap(files => Array.isArray(files) ? files : []).filter(file => file?.role === role);
 const roles = new Set(['candidate', 'dependency', 'acceptance']);
 const fail = (code, message, details = {}) => {
   throw Object.assign(new Error(message), { code, status: 422, retryable: false, details });
@@ -121,12 +128,54 @@ export const assertAdmissionBinding = ({ request, manifest, admission, nowMs = D
   mismatch('environmentDigest', request.environmentDigest, admission.environmentDigest);
   mismatch('acceptanceDigest', request.acceptanceDigest, admission.acceptanceDigest);
   mismatch('target', request.target, admission.target);
+  // Explicit implementation-language admissions bind the submitted build too.
+  // Historical manifests with no such field keep their existing request shape.
+  if (Object.hasOwn(manifest.build, 'implementationLanguage')) mismatch('build', request.build, admission.build);
   if (!Number.isFinite(Date.parse(admission.expiresAt)) || Date.parse(admission.expiresAt) <= nowMs) fail('PACKAGE_ADMISSION_EXPIRED', 'Package admission expired; prepare again.');
-  if (!['baseline', 'candidate'].includes(request.purpose)) fail('TEST_PURPOSE_INVALID', 'Test purpose must be baseline or candidate.');
-  if (!Array.isArray(request.checks) || request.checks.length !== 2 || request.checks[0] !== 'correctness' || request.checks[1] !== 'benchmark') fail('TEST_CHECKS_INVALID', 'Correctness must precede Benchmark; required checks cannot be weakened.');
+  if (request.purpose === 'analysis') {
+    const source = request.analysisSource;
+    const reference = request.mode === RELEASED_REFERENCE_ANALYSIS_MODE;
+    const sourceKeys = reference ? 'backendTaskId,candidateSourceDigest,queueTaskId,sourcePurpose,sourceResultDigest'
+      : 'backendTaskId,candidateSourceDigest,queueTaskId';
+    if (request.analysisOnly !== true || !source || Object.keys(source).sort().join(',') !== sourceKeys
+      || !['queueTaskId', 'backendTaskId'].every(key => typeof source[key] === 'string' && /^[A-Za-z0-9_-]{1,160}$/.test(source[key]))
+      || !digestPattern.test(source.candidateSourceDigest || '')
+      || (reference && (source.sourcePurpose !== 'baseline' || !digestPattern.test(source.sourceResultDigest || ''))))
+      fail('ANALYSIS_SOURCE_INVALID', 'Analysis requires an explicit source-bound existing execution.');
+    if (!Array.isArray(request.checks) || request.checks.length !== 1 || request.checks[0] !== 'diagnostics')
+      fail('TEST_CHECKS_INVALID', 'Analysis-only tasks execute diagnostics and never correctness or Benchmark.');
+    if (reference) {
+      const scope = admission.analysisScope;
+      if (scope?.mode !== RELEASED_REFERENCE_ANALYSIS_MODE || scope.purpose !== 'analysis'
+        || !digestPattern.test(scope.sourceAdmissionId || '') || !digestPattern.test(scope.sourceTaskDigest || '')
+        || !digestPattern.test(scope.diagnosticEnvironmentDigest || '')
+        || admission.diagnosticEnvironmentSnapshot?.digest !== scope.diagnosticEnvironmentDigest
+        || !digestPattern.test(scope.requestDigest || '') || scope.sourceTaskId !== source.queueTaskId
+        || scope.sourceBackendTaskId !== source.backendTaskId || scope.sourceResultDigest !== source.sourceResultDigest
+        || scope.requestId !== request.requestId || scope.deadline !== request.deadline
+        || scope.timeoutSeconds !== request.limits?.timeoutSeconds || admission.expiresAt !== scope.deadline
+        || !Number.isFinite(Date.parse(admission.issuedAt)) || Date.parse(admission.issuedAt) > nowMs
+        || Date.parse(scope.deadline) - Date.parse(admission.issuedAt) > 180000
+        || request.limits?.timeoutSeconds > 180)
+        fail('PACKAGE_ANALYSIS_SCOPE_CONFLICT', 'Released-reference analysis requires its own finite source-bound admission.');
+      mismatch('preparedArtifactDigest', request.preparedArtifactDigest, admission.preparedArtifactDigest);
+      mismatch('analysisRequestDigest', referenceAnalysisRequestDigest(request, scope.sourceAdmissionId), scope.requestDigest);
+    } else if (admission.analysisScope != null) fail('PACKAGE_ANALYSIS_SCOPE_CONFLICT', 'A diagnostic admission cannot execute another analysis mode.');
+  } else {
+    if (admission.analysisScope != null) fail('PACKAGE_ANALYSIS_SCOPE_CONFLICT', 'A diagnostic admission cannot execute graded tests.');
+    if (!['baseline', 'candidate'].includes(request.purpose) || request.analysisOnly === true) fail('TEST_PURPOSE_INVALID', 'Graded tests require baseline or candidate purpose.');
+    if (!Array.isArray(request.checks) || request.checks.length !== 2 || request.checks[0] !== 'correctness' || request.checks[1] !== 'benchmark') fail('TEST_CHECKS_INVALID', 'Correctness must precede Benchmark; required checks cannot be weakened.');
+  }
   text(request.requestId, 'requestId');
   const deadline = Date.parse(request.deadline);
   if (!Number.isFinite(deadline) || deadline <= nowMs) fail('TEST_DEADLINE_INVALID', 'Submission requires a finite future deadline.');
   if (!Number.isFinite(request.limits?.timeoutSeconds) || request.limits.timeoutSeconds <= 0) fail('TEST_LIMITS_INVALID', 'Test timeout must be positive and finite.');
   return true;
 };
+
+// Only the store supplies the protected original admission ID. The minted ID,
+// absolute deadline and remaining allowance are bound separately in its scope.
+export const referenceAnalysisRequestDigest = (request, sourceAdmissionId) => contentDigest(canonicalJson({
+  ...request, admissionId: sourceAdmissionId, deadline: null,
+  limits: { ...request.limits, timeoutSeconds: null },
+}));

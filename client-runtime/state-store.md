@@ -53,12 +53,21 @@ migration/version policy remains here.
   Runtime-mode policy and fixture advancement now live in
   `application/runtime-maintenance-service.mjs`.
 - `saveState(state)` normalizes state, updates its timestamp/version and delegates
-  atomic file replacement to the snapshot adapter. Serialization stays in State
+  immutable trace preparation followed by atomic file replacement to the storage
+  adapters. Its returned state carries the committed `iterationTrace` head and
+  consumes the pending trace outbox; trace failures prevent snapshot replacement.
+  `iterationTraceStore` is exported for composition-root query injection; see
+  [iteration-trace.md](iteration-trace.md). Serialization stays in State
   Repository; raw adapter writes do not normalize or increment versions.
 
 All production access is injected through State Repository. HTTP/SSE reads select
 `readState`; an explicit runtime advance selects `loadState` before running
 the application pipeline. Pending recovery overlays are not saved by inspection.
+The facade injects Mission runtime views into journal inspection/reconciliation.
+An inactive command's failure overlay belongs to its owning Mission; it does not
+pause or relabel the selected Mission's iteration. The root
+`workflowRecovery.commandRecovery` overlay still exposes the global journal barrier
+with `missionId`, so explicit advancement cannot start new work before recovery.
 
 ## Reference projection
 

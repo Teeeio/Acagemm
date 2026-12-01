@@ -1,0 +1,104 @@
+{
+  "schema": "operator-studio.metax-document-guidance/v1",
+  "sourceManifest": "sources/manifest.json",
+  "records": [
+    {
+      "key": "gemm-config-search",
+      "request": {
+        "title": "[MetaX:gemm-config-search] GEMM 的 MetaX 编译配置搜索",
+        "content": "文档指导，未实测。mcTriton 3.7.0.x 描述 pipeline/basic/cpasync 与 scenario；Triton 3.0 扩展参数写入 Config 配置字典。C500 GEMM 可按 tile、warp、stage、pipeline、适用 scenario 做受控比较；更大 tile/stage 不保证加速。保持 Mission 冻结的 shape、dtype、精度、边界 mask 和性能 profile，先正确性再计时。当前 MACA 3.7.1.5 与文档不是精确版本匹配；先验证编译支持。只改 dispatcher 不能称核内优化。",
+        "scope": {
+          "operator": "gemm",
+          "hardware": [
+            "c500"
+          ],
+          "tags": [],
+          "dtype": [],
+          "shape": {}
+        },
+        "author": "Codex assistant — synthesis of MetaX official documentation",
+        "confidence": "medium",
+        "evidenceRefs": [
+          "https://developer.metax-tech.com/api/client/document/preview/AI%20%E5%BA%94%E7%94%A8%E5%BC%80%E5%8F%91%E5%8F%82%E8%80%83/mcTriton%E7%94%A8%E6%88%B7%E6%8C%87%E5%8D%97/%E6%9B%A6%E4%BA%91C500%E7%B3%BB%E5%88%97/3.7.0.x/split_files/%E5%8A%9F%E8%83%BD%E6%94%AF%E6%8C%81.html",
+          "sha256:8e836164dffd678d0fed677f04668c55afab58501d4da8fa610aef8dd934a9a9"
+        ]
+      }
+    },
+    {
+      "key": "gemm-precision-layout",
+      "request": {
+        "title": "[MetaX:gemm-precision-layout] GEMM 精度、布局与库基线",
+        "content": "文档指导，未实测。mcBLAS 3.9.1 需核对转置、leading dimension、计算类型和数学模式；FP32 存储不能证明全程 FP32，FAST 模式可能降精度。若 Mission 固定 FP32/IEEE，则双方保持该约束，不得改用 TF32/FP16；其他 dtype 遵守各自冻结语义。mcTriton 3.9.1 表明 C50X FP32 tl.dot 支持 MMA；这不证明当前 3.7.1.5 候选的实际 lowering，需检查编译产物。不得从 NVIDIA SM90/SM100 推断 C500 指令能力。",
+        "scope": {
+          "operator": "gemm",
+          "hardware": [
+            "c500"
+          ],
+          "tags": [],
+          "dtype": [],
+          "shape": {}
+        },
+        "author": "Codex assistant — synthesis of MetaX official documentation",
+        "confidence": "medium",
+        "evidenceRefs": [
+          "https://developer.metax-tech.com/api/client/document/preview/API%20%E5%8F%82%E8%80%83/mcBLAS%20API%E5%8F%82%E8%80%83/%E6%9B%A6%E4%BA%91C500%E7%B3%BB%E5%88%97/3.9.1/split_files/%E4%BD%BF%E7%94%A8mcblas_api.html",
+          "sha256:d242c2201f128c4fe70d331f08cd60b1f0f3d91963a7505df77efc353f621d3e",
+          "https://developer.metax-tech.com/api/client/document/preview/AI%20%E5%BA%94%E7%94%A8%E5%BC%80%E5%8F%91%E5%8F%82%E8%80%83/mcTriton%E7%94%A8%E6%88%B7%E6%8C%87%E5%8D%97/%E6%9B%A6%E4%BA%91C500%E7%B3%BB%E5%88%97/3.9.1/split_files/%E5%8A%9F%E8%83%BD%E6%94%AF%E6%8C%81.html",
+          "sha256:b980f73473f13bf470420752af1839d85474dd608e498bc52c1788c272160073"
+        ]
+      }
+    },
+    {
+      "key": "gemm-measurement",
+      "request": {
+        "title": "[MetaX:gemm-measurement] GEMM 提交开销和核内诊断",
+        "content": "文档指导，未实测。mcTracer 可关联主机 API 与 kernel 时间线；mcProfiler 可分析资源、访存、计算和调度。先确认当前版本安装、权限及采样条件。CPU 提交、Event 包围 run 的区间和 kernel 时间应区分；CPU 变快不等于 kernel 变快。诊断与正式无插桩测试分开，原有 warmup、采样数和正确性矩阵不变。所阅工具文档是 3.9.1，未验证其在 MACA 3.7.1.5 的兼容性。",
+        "scope": {
+          "operator": "gemm",
+          "hardware": [
+            "c500"
+          ],
+          "tags": [],
+          "dtype": [],
+          "shape": {}
+        },
+        "author": "Codex assistant — synthesis of MetaX official documentation",
+        "confidence": "medium",
+        "evidenceRefs": [
+          "https://developer.metax-tech.com/api/client/document/preview/%E6%80%A7%E8%83%BD%E6%B5%8B%E8%AF%95%E5%8F%8A%E5%88%86%E6%9E%90%E5%B7%A5%E5%85%B7/mcProfiler%E4%BD%BF%E7%94%A8%E6%89%8B%E5%86%8C/%E6%9B%A6%E4%BA%91C500%E7%B3%BB%E5%88%97/3.9.1/split_files/%E6%A6%82%E8%BF%B0.html",
+          "sha256:a7ed7a7e018b1d00bd6772cdb2381b497e7024bde129c269b17607822359067d",
+          "https://developer.metax-tech.com/api/client/document/preview/%E6%80%A7%E8%83%BD%E6%B5%8B%E8%AF%95%E5%8F%8A%E5%88%86%E6%9E%90%E5%B7%A5%E5%85%B7/mcProfiler%E4%BD%BF%E7%94%A8%E6%89%8B%E5%86%8C/%E6%9B%A6%E4%BA%91C500%E7%B3%BB%E5%88%97/3.9.1/split_files/mcprofiler.html",
+          "sha256:f445401f4a83448e5f375476fb2c120b6b56babf8e82cb7b4d270b8ed33d0366",
+          "https://developer.metax-tech.com/api/client/document/preview/%E6%80%A7%E8%83%BD%E6%B5%8B%E8%AF%95%E5%8F%8A%E5%88%86%E6%9E%90%E5%B7%A5%E5%85%B7/mcTracer%E4%BD%BF%E7%94%A8%E6%89%8B%E5%86%8C/%E6%9B%A6%E4%BA%91C500%E7%B3%BB%E5%88%97/3.9.1/split_files/%E6%A6%82%E8%BF%B0.html",
+          "sha256:b4fb2bd11802a40880b16e2155b19d317701e8941ab665c9e35e835b73b1d782",
+          "https://developer.metax-tech.com/api/client/document/preview/%E6%80%A7%E8%83%BD%E6%B5%8B%E8%AF%95%E5%8F%8A%E5%88%86%E6%9E%90%E5%B7%A5%E5%85%B7/mcTracer%E4%BD%BF%E7%94%A8%E6%89%8B%E5%86%8C/%E6%9B%A6%E4%BA%91C500%E7%B3%BB%E5%88%97/3.9.1/split_files/mctracer.html",
+          "sha256:1b7e467e3bb1bcd786460c1ae5c032e2f9924b37ff8900b8ac59addfd49965f3"
+        ]
+      }
+    },
+    {
+      "key": "gemm-version-cache",
+      "request": {
+        "title": "[MetaX:gemm-version-cache] C500 版本和 autotune 缓存隔离",
+        "content": "文档指导，未实测。3.7.0.x 提供 TRITON_ENABLE_PERSISTENT_AUTOTUNE_CONFIGS、TRITON_AUTOTUNE_CONFIG_PATH；这指调参结果落盘，不是 persistent kernel。本项目建议按设备/切片、软件版本、dtype、shape、layout 和源码/配置摘要隔离缓存，并将首次调参时间与稳态计时分开。TRITON_DISABLE_SWIZZLE=1 关闭 swizzle，只宜受控诊断，不作为默认优化。25% C500 切片不能直接套用整卡或 NVIDIA 的最优配置。",
+        "scope": {
+          "operator": "gemm",
+          "hardware": [
+            "c500"
+          ],
+          "tags": [],
+          "dtype": [],
+          "shape": {}
+        },
+        "author": "Codex assistant — synthesis of MetaX official documentation",
+        "confidence": "medium",
+        "evidenceRefs": [
+          "https://developer.metax-tech.com/api/client/document/preview/AI%20%E5%BA%94%E7%94%A8%E5%BC%80%E5%8F%91%E5%8F%82%E8%80%83/mcTriton%E7%94%A8%E6%88%B7%E6%8C%87%E5%8D%97/%E6%9B%A6%E4%BA%91C500%E7%B3%BB%E5%88%97/3.7.0.x/split_files/%E5%8A%9F%E8%83%BD%E6%94%AF%E6%8C%81.html",
+          "sha256:8e836164dffd678d0fed677f04668c55afab58501d4da8fa610aef8dd934a9a9",
+          "https://developer.metax-tech.com/api/client/document/preview/AI%20%E5%BA%94%E7%94%A8%E5%BC%80%E5%8F%91%E5%8F%82%E8%80%83/mcTriton%E7%94%A8%E6%88%B7%E6%8C%87%E5%8D%97/%E6%9B%A6%E4%BA%91C500%E7%B3%BB%E5%88%97/3.7.0.x/split_files/%E5%B8%B8%E7%94%A8%E7%8E%AF%E5%A2%83%E5%8F%98%E9%87%8F.html",
+          "sha256:3ed36402b5feec94904233e8922765ff1429e40e1ad192ea23fb92b534f23b4b"
+        ]
+      }
+    }
+  ]
+}

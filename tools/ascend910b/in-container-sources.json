@@ -1,0 +1,1245 @@
+{
+  "schema": "operator-studio.ascend-in-container-sources/v1",
+  "files": [
+    {
+      "path": "client-runtime/README.md",
+      "digest": "sha256:85374e1c9dd9be6a59a61802a1deda4632d548f550d41b5ec1032445d87f6c38",
+      "bytes": 71185
+    },
+    {
+      "path": "client-runtime/accelerator-backends.mjs",
+      "digest": "sha256:3501416e712a4ecf50bb3e2190a393257b7981d6ed0ca75976e2859a486ef6da",
+      "bytes": 1312
+    },
+    {
+      "path": "client-runtime/accelerator-package-adapter.mjs",
+      "digest": "sha256:a94de4f9d67bb43a692ff7b425bb82d4a612c67fce2a466bb80a185399356968",
+      "bytes": 11209
+    },
+    {
+      "path": "client-runtime/accept-gate.mjs",
+      "digest": "sha256:1a742e4c2bce69c81662270946a18a9268ac1eeac3baf9f49e14115ddf3ae43a",
+      "bytes": 44134
+    },
+    {
+      "path": "client-runtime/agent-boundary.mjs",
+      "digest": "sha256:6db91d22275a087b043e7e284a3a4b1d6f0723f1645d513fa30f34add274c05c",
+      "bytes": 5499
+    },
+    {
+      "path": "client-runtime/agent-result.mjs",
+      "digest": "sha256:36a7faf34eb016c7e7bed138fb7066a124d04bede23b12eee370ec5665fc91e1",
+      "bytes": 26458
+    },
+    {
+      "path": "client-runtime/agent-runtime.mjs",
+      "digest": "sha256:2def83050a806a788f6eaf17ab5e9aff69f0f3304f6cbe76fe73d54c82ee4465",
+      "bytes": 173132
+    },
+    {
+      "path": "client-runtime/agent-runtime/capabilities.mjs",
+      "digest": "sha256:9a181fc688a1033797a870415f350b54379daeba00e24883ae6fbc19782d5716",
+      "bytes": 662
+    },
+    {
+      "path": "client-runtime/agent-runtime/definitions.mjs",
+      "digest": "sha256:36a8a92a6aea9397c6e21f03323062b6e1914921016f4d96cbba466ee1e25fe4",
+      "bytes": 3586
+    },
+    {
+      "path": "client-runtime/agent-runtime/engine.mjs",
+      "digest": "sha256:c6999c417f0114ee05888df65f3f72050736cb789ef9aab9bb338b287872bd79",
+      "bytes": 1544
+    },
+    {
+      "path": "client-runtime/agent-runtime/registry.mjs",
+      "digest": "sha256:39edf307bf70e04802393e2423a155f92e42f4bb3e9d19ce404945adbb3eab47",
+      "bytes": 3620
+    },
+    {
+      "path": "client-runtime/agent-runtime/usage.mjs",
+      "digest": "sha256:5477516dc2d3aa97858c0f2bd607ae9fc4e0ebaae73ea0d720d5e98f999ecaea",
+      "bytes": 4817
+    },
+    {
+      "path": "client-runtime/appcontainer-execution.mjs",
+      "digest": "sha256:f105c76879f21b0cd26c8f61318bd5d9b10f066772d35fd3497fc6c5aeabfab3",
+      "bytes": 9016
+    },
+    {
+      "path": "client-runtime/appcontainer-resource-preflight.mjs",
+      "digest": "sha256:feab769691260d424c0fadbc4bc0c608724864ed8f7f9f233fa055d7ec388152",
+      "bytes": 8702
+    },
+    {
+      "path": "client-runtime/application/agent-commands.mjs",
+      "digest": "sha256:c315233fb26311af806bbc80fbed05f7e322018464d2e98bc44c00ebe27008e8",
+      "bytes": 22576
+    },
+    {
+      "path": "client-runtime/application/agent-round-service.mjs",
+      "digest": "sha256:a0cc10fd555492eb1c6f1b254d0f8e967612866424297c19af9c4a0c158c2f45",
+      "bytes": 5121
+    },
+    {
+      "path": "client-runtime/application/autopilot-candidate-action-service.mjs",
+      "digest": "sha256:ee9fd4db6e5b11f41e95e9acf7243c32f18339015bc31fd5d1a48511596d7dc2",
+      "bytes": 3126
+    },
+    {
+      "path": "client-runtime/application/autopilot-candidate-baseline-service.mjs",
+      "digest": "sha256:de7a11ac23e576e17ee9ad44ffc1bb2d121fa43058f1ec5183c700a14256a4a0",
+      "bytes": 3556
+    },
+    {
+      "path": "client-runtime/application/autopilot-candidate-service.mjs",
+      "digest": "sha256:7c32266bc1af08abd9d8fdbc77c939458d5ab8b15f3a68dcdf04606f097d7974",
+      "bytes": 304
+    },
+    {
+      "path": "client-runtime/application/autopilot-context-service.mjs",
+      "digest": "sha256:6eaecfbd0f288dc9f8f449937170ebfb7cc77583b00b36afff584d905134a1e7",
+      "bytes": 569
+    },
+    {
+      "path": "client-runtime/application/autopilot-fixed-profile-service.mjs",
+      "digest": "sha256:9085dfc4b3b37fbae7806bb80ae0e6a0bd8158d4e4ece329f415bbaab3acfd17",
+      "bytes": 3533
+    },
+    {
+      "path": "client-runtime/application/autopilot-service.mjs",
+      "digest": "sha256:7862d3a8c55a55ee4cb96ea2dac6b1738f0260b323100ddfe17271a6f74fad91",
+      "bytes": 6357
+    },
+    {
+      "path": "client-runtime/application/autopilot-strict-source-service.mjs",
+      "digest": "sha256:c1610ced6812425ccb1133f7468c0ea10ce22e991b0168f9c71ff7921beca43e",
+      "bytes": 4204
+    },
+    {
+      "path": "client-runtime/application/autopilot-validation-service.mjs",
+      "digest": "sha256:88dc924b6ae277d603d5f1838ad8e62f093f687c7bf72d16f9176baf0ccdb332",
+      "bytes": 590
+    },
+    {
+      "path": "client-runtime/application/baseline-benchmark-service.mjs",
+      "digest": "sha256:ca985320d35ce9206047c2967722bfc17a4a0edde8b98268529983d7f1251a0e",
+      "bytes": 841
+    },
+    {
+      "path": "client-runtime/application/baseline-failure-projection.mjs",
+      "digest": "sha256:4699951835fe861272e81834dd9a0f926d5a0bf0a4c1a0540b6df766a3479746",
+      "bytes": 1286
+    },
+    {
+      "path": "client-runtime/application/baseline-materializer-command-service.mjs",
+      "digest": "sha256:59c34ec0fb4fa8084c61bcc85a2a150eac06dfb3d887c537bf9c6c1cd93e235c",
+      "bytes": 435
+    },
+    {
+      "path": "client-runtime/application/baseline-materializer-recovery-service.mjs",
+      "digest": "sha256:637225e0211d1f0474ff3b666dd2c07baf05c09b890e5048865f28efe2ff37bf",
+      "bytes": 5278
+    },
+    {
+      "path": "client-runtime/application/baseline-orchestration-service.mjs",
+      "digest": "sha256:cef77dec63c8f1baa14715b1fa93aae27fb682dd84ce5dc5769c1b2d5ff9ccbf",
+      "bytes": 2721
+    },
+    {
+      "path": "client-runtime/application/baseline-service.mjs",
+      "digest": "sha256:b797b683ccba454caefcc543e85a83a95685ea4aa0df54a8ee6fab3513a73410",
+      "bytes": 912
+    },
+    {
+      "path": "client-runtime/application/baseline-source-failure.mjs",
+      "digest": "sha256:3b3b63189fe6829628490fd0ca5cb0e3bb974bfcdfd5cf41dc0863f540471797",
+      "bytes": 4487
+    },
+    {
+      "path": "client-runtime/application/baseline-source-inspection-service.mjs",
+      "digest": "sha256:75ff76eca43fabf93cc83aea08bce37e11d1808d9caa87aad80e104983610ba5",
+      "bytes": 979
+    },
+    {
+      "path": "client-runtime/application/baseline-source-service.mjs",
+      "digest": "sha256:d9f4389d545dc6f8468c77e42ba1296125aed8f3f663f8dea855cfbe437eb731",
+      "bytes": 1679
+    },
+    {
+      "path": "client-runtime/application/benchmark-command.mjs",
+      "digest": "sha256:46dc409b8bd848f7558ec3dbe5f2bf5def6c0633090c40ca7feca640a6499c60",
+      "bytes": 21978
+    },
+    {
+      "path": "client-runtime/application/benchmark-package-preparation-service.mjs",
+      "digest": "sha256:935b6a8caf2d205d2904d50b58406730e58454f1732f58bfc61aad72792d2762",
+      "bytes": 8578
+    },
+    {
+      "path": "client-runtime/application/benchmark-projection-service.mjs",
+      "digest": "sha256:91ac55d3a9b16da3408116ec268387b6571318c788d00540b7f4705072588878",
+      "bytes": 3169
+    },
+    {
+      "path": "client-runtime/application/candidate-commands.mjs",
+      "digest": "sha256:ab83ecb000e9545db0aa2335fe886232b6b4bf70578d266ebf0b2beb663edde1",
+      "bytes": 16647
+    },
+    {
+      "path": "client-runtime/application/candidate-validation-service.mjs",
+      "digest": "sha256:0e48eb735106e53866fd47fe1d22004296d94b6da0b53efb0a57c6f78cb95d5e",
+      "bytes": 11533
+    },
+    {
+      "path": "client-runtime/application/decision-commands.mjs",
+      "digest": "sha256:e88e702a8dbe2618946b42c363844453fa72722fe9a102e3ad91bf4023af20da",
+      "bytes": 21802
+    },
+    {
+      "path": "client-runtime/application/decision-service.mjs",
+      "digest": "sha256:4fe6bdbfe0a3a4563b0ff8d52147d5410d30057b92970cdb5dafee80d7752ad5",
+      "bytes": 2422
+    },
+    {
+      "path": "client-runtime/application/execution-package-import-service.mjs",
+      "digest": "sha256:2dbd4ac9d46fec281354ca810cecfc1b76f65940fb20dd7f491988e17ba0cc5e",
+      "bytes": 1129
+    },
+    {
+      "path": "client-runtime/application/experience-api-service.mjs",
+      "digest": "sha256:9a2cbabbd23a15a645fa4bf8534438a57311949902d37eebb45fcbe820e24017",
+      "bytes": 3663
+    },
+    {
+      "path": "client-runtime/application/experience-service.mjs",
+      "digest": "sha256:ae81cc3f5e3d5dfdcc9f937ead480c08acb5a05f96c4e3cc2703148175aa27aa",
+      "bytes": 3349
+    },
+    {
+      "path": "client-runtime/application/iteration-research-service.mjs",
+      "digest": "sha256:22a21b3a0e8fc64a4ffa7503a65c9cb3159a926287b7faf7d7787d15212b35be",
+      "bytes": 1682
+    },
+    {
+      "path": "client-runtime/application/iteration-service.mjs",
+      "digest": "sha256:932ddd09eb96a9818e78efc5c0f79604065209bf7a5025c652a43bd3f95021f0",
+      "bytes": 983
+    },
+    {
+      "path": "client-runtime/application/iteration-trace-service.mjs",
+      "digest": "sha256:72dbc461411adb0893dc224343e364ebb2afc2331e9dd9ce920606fbbf88f6e2",
+      "bytes": 2006
+    },
+    {
+      "path": "client-runtime/application/knowledge-service.mjs",
+      "digest": "sha256:1a2fe88229a8909273dc43191ef6333f8e0c68c3d836e932504b292c2d1b1a89",
+      "bytes": 3451
+    },
+    {
+      "path": "client-runtime/application/main-round-orchestration-service.mjs",
+      "digest": "sha256:41f1ae90ee7ee81ff5f5dc0e2e789e636aa9ee0c62082db69352105852054ff1",
+      "bytes": 1883
+    },
+    {
+      "path": "client-runtime/application/materializer-policy-service.mjs",
+      "digest": "sha256:da3fd4300fed07a3f86f2852ae187f206f2078704244f5757ac048ad944bbbbf",
+      "bytes": 518
+    },
+    {
+      "path": "client-runtime/application/mission-control-service.mjs",
+      "digest": "sha256:12f3d495dee4df689b22a48ee43d218b718a49b23bfa41158ef8bc65217f88ee",
+      "bytes": 15293
+    },
+    {
+      "path": "client-runtime/application/mission-query-service.mjs",
+      "digest": "sha256:81c25c953bd2ab19a7ad5fa95d212a3ef408cb3229e3bca8aabf30f7ef51b460",
+      "bytes": 1647
+    },
+    {
+      "path": "client-runtime/application/missions-service.mjs",
+      "digest": "sha256:d233d51556fe50f5e68383b9968b2928921de374108c5cc5917c67120043eeb6",
+      "bytes": 4843
+    },
+    {
+      "path": "client-runtime/application/operator-test-service.mjs",
+      "digest": "sha256:8e7a8d89511a532c0575dc199a3812e7c40470f70b20b56fdd3b6266a14cefea",
+      "bytes": 496
+    },
+    {
+      "path": "client-runtime/application/pending-attempt-command.mjs",
+      "digest": "sha256:f44d6c13453c50a413f7bed411241913d3d5991cf33d5a79540d95eebf55b75e",
+      "bytes": 2208
+    },
+    {
+      "path": "client-runtime/application/pending-feedback-commands.mjs",
+      "digest": "sha256:e3f2de8bb915994fabffda9538a0ce0e15522972211cee6ff462ee93a71f901d",
+      "bytes": 6970
+    },
+    {
+      "path": "client-runtime/application/pending-test-progress-service.mjs",
+      "digest": "sha256:10dc0d54ed4289f701d357afc0f2681552bac49a10593c642d81c689e729bf65",
+      "bytes": 3184
+    },
+    {
+      "path": "client-runtime/application/projects-service.mjs",
+      "digest": "sha256:17631f15c9befb52a09698299cbf5c7fe4ae1790d4753602bbcee6311289af0d",
+      "bytes": 16756
+    },
+    {
+      "path": "client-runtime/application/repository-adoption-service.mjs",
+      "digest": "sha256:fe2a79515fcaf7a315a86d78781f3dcae9ea60dd198c80e84dac9bf733c1d790",
+      "bytes": 2218
+    },
+    {
+      "path": "client-runtime/application/research-service.mjs",
+      "digest": "sha256:f4283c23793826402441f6f7035bc075676b2d926d4e35f0707edb83dc9e4cfa",
+      "bytes": 1685
+    },
+    {
+      "path": "client-runtime/application/reset-service.mjs",
+      "digest": "sha256:13b56e889ff0c1920b12e5876a7b55b4e82c0a21c9a1e9206bd92e00f6c40d1f",
+      "bytes": 474
+    },
+    {
+      "path": "client-runtime/application/review-action-service.mjs",
+      "digest": "sha256:c2edcb011e4f84c4e35ce8a10389c2f3ea1ae4f7dc92d4be3da38853630438f7",
+      "bytes": 3854
+    },
+    {
+      "path": "client-runtime/application/reviewed-candidate-command.md",
+      "digest": "sha256:aa67f5876e0ac84833e33a0d924867146a0646f29c4f3bef48675f446340cee9",
+      "bytes": 2810
+    },
+    {
+      "path": "client-runtime/application/reviewed-candidate-command.mjs",
+      "digest": "sha256:8010805c1a6c5bc92f8398d3ed4b12caacbd97f7f38f9ea2aa192367d313eb2c",
+      "bytes": 2908
+    },
+    {
+      "path": "client-runtime/application/reviewed-feedback-command.mjs",
+      "digest": "sha256:955a47ddc8082e8da1a84722d052ad1873997f0d4c7b70c3a84355ef4ee3888a",
+      "bytes": 8286
+    },
+    {
+      "path": "client-runtime/application/round-artifact-guard.mjs",
+      "digest": "sha256:a15a6d6f32d8995372ee1405f35ab18eb6e1e927f2b7ab5a22c2b5db80be86f8",
+      "bytes": 632
+    },
+    {
+      "path": "client-runtime/application/round-experience-service.mjs",
+      "digest": "sha256:be5e11fcc74b44bfb44e7a41183c99aef6c529aaed581d9ca2d84a47d9f744c0",
+      "bytes": 56659
+    },
+    {
+      "path": "client-runtime/application/round-preflight-service.mjs",
+      "digest": "sha256:a2122f762e41f3010335d167469baa89715e719b7a14309551f216f0e68af97e",
+      "bytes": 983
+    },
+    {
+      "path": "client-runtime/application/round-recovery-service.mjs",
+      "digest": "sha256:f1ab65a310a341b2a4cb9d446416a8c0f0ecedfaba5dfb08412882fc5ccfc53a",
+      "bytes": 1690
+    },
+    {
+      "path": "client-runtime/application/run-service.mjs",
+      "digest": "sha256:150da53e95b8c8467d85575212b6b2959b492a966d17a6a0ff1cb3fc61b05a6b",
+      "bytes": 15554
+    },
+    {
+      "path": "client-runtime/application/runtime-advance-service.mjs",
+      "digest": "sha256:ecafba1b0349fd84cff867a97936f64d04aaa70ff6f9cf488424ef63c2b3018b",
+      "bytes": 6355
+    },
+    {
+      "path": "client-runtime/application/runtime-lifecycle-service.mjs",
+      "digest": "sha256:81529a2881a8718e72d32ab57541c6c5596e9a782ec4b611ceb5433c9bfb8137",
+      "bytes": 1116
+    },
+    {
+      "path": "client-runtime/application/runtime-maintenance-service.mjs",
+      "digest": "sha256:02a16c665ea3cf207ddf9a7287867f679d0fa865179aeb1309aec872e9e7493b",
+      "bytes": 3112
+    },
+    {
+      "path": "client-runtime/application/runtime-projection-service.mjs",
+      "digest": "sha256:34319b0bcb4f875c4e88aa3e707849c57ec87bb659a26f7838ccc57833415898",
+      "bytes": 408
+    },
+    {
+      "path": "client-runtime/application/runtime-query-service.mjs",
+      "digest": "sha256:c42f6c24b5e535b71d5a64471840d78086b7050dc0c54f6ea8ee725bd18bfe97",
+      "bytes": 3986
+    },
+    {
+      "path": "client-runtime/application/runtime-state-pipeline-service.mjs",
+      "digest": "sha256:047ae024055cea94fc3b50a2a3a5c0092b87a39dbfc3425cab4a04b3cfbe1efa",
+      "bytes": 2490
+    },
+    {
+      "path": "client-runtime/application/runtime-state-service.mjs",
+      "digest": "sha256:b51adc3fa33fd4b215262d0443a0821bfaf94698ec22ae3482d929dade6dc7a7",
+      "bytes": 3883
+    },
+    {
+      "path": "client-runtime/application/semantic-service.mjs",
+      "digest": "sha256:c2a4e0fb92d970de0a7e48f72112d91031f2ef4bee27a33182a0cc0dfd702b93",
+      "bytes": 1762
+    },
+    {
+      "path": "client-runtime/application/shared-gpu-experience-verifier.mjs",
+      "digest": "sha256:fafa136d0dbd0b0a59687d9d4e917b421ca459beac9eea2a035afef932e1a397",
+      "bytes": 20170
+    },
+    {
+      "path": "client-runtime/application/source-acquisition-service.mjs",
+      "digest": "sha256:da478a04449d2136dc7e8071cc3b61ed9b5dc421eab1355780fff648c230c2d5",
+      "bytes": 4173
+    },
+    {
+      "path": "client-runtime/application/source-registry-integrity-service.mjs",
+      "digest": "sha256:110bfd5ec05ece9cf15367d2851fbfdae8734f5b6b350d62135625b2751ed3ce",
+      "bytes": 2206
+    },
+    {
+      "path": "client-runtime/application/source-service.mjs",
+      "digest": "sha256:5aab5d68880a98b7e71c8512042bdf8ed4ba7b657b77194d7cf6a158c6180af0",
+      "bytes": 3147
+    },
+    {
+      "path": "client-runtime/application/target-start-admission.mjs",
+      "digest": "sha256:a263818852e0b3fa41aba4aa0c28f77a72a39f515a849e71c0f1fd3c67e5ff19",
+      "bytes": 1338
+    },
+    {
+      "path": "client-runtime/application/workflow-command-policy.mjs",
+      "digest": "sha256:b3d1b68871a5dccc56703764688cb931b6dfee20481e8c85dd9f6589782e67f6",
+      "bytes": 10609
+    },
+    {
+      "path": "client-runtime/ascend910b-remote/README.md",
+      "digest": "sha256:a8e545cdd8105a6944d9d61d3cf54f6b6cefdd5bf2c719f539590e475ef83d91",
+      "bytes": 13818
+    },
+    {
+      "path": "client-runtime/ascend910b-remote/approved-instance.mjs",
+      "digest": "sha256:ab7224286c643e437299e5953668bb5b129e491c2b3fdac27a48bbc54b147fd5",
+      "bytes": 7138
+    },
+    {
+      "path": "client-runtime/ascend910b-remote/composition.mjs",
+      "digest": "sha256:9a486ce4b9854f609ea74b2df82257d57042417dad0e832ea4a368b520aa55de",
+      "bytes": 5037
+    },
+    {
+      "path": "client-runtime/ascend910b-remote/deployment-boundary.mjs",
+      "digest": "sha256:6d4110f3b744533f5de2ad1997d32a3be07b25fff79c8501d62473cbd6060720",
+      "bytes": 25249
+    },
+    {
+      "path": "client-runtime/ascend910b-remote/fixed-baseline-boundary.mjs",
+      "digest": "sha256:419532b7e2282dac25d9783496d68fd7050981b705f63654c59acebd65432416",
+      "bytes": 9929
+    },
+    {
+      "path": "client-runtime/ascend910b-remote/framing.mjs",
+      "digest": "sha256:fd208f62bc7d957c508730e324c90f814bd20236d3383a45220a7245e067cc4a",
+      "bytes": 2579
+    },
+    {
+      "path": "client-runtime/ascend910b-remote/in-container-runtime.mjs",
+      "digest": "sha256:cb027386d52c6e90bf31ac9acece5441e086ade32e0072ee8fc21ce689c11793",
+      "bytes": 10639
+    },
+    {
+      "path": "client-runtime/ascend910b-remote/owner-state.mjs",
+      "digest": "sha256:c1ea2a2d74c130f16832875285707e714cfcb6807125b7f3385ae422787612bd",
+      "bytes": 3586
+    },
+    {
+      "path": "client-runtime/ascend910b-remote/ports.mjs",
+      "digest": "sha256:50206e9c1ede564ff41038a4401c644973ae37ec8543271e66909ef9023b42a4",
+      "bytes": 2335
+    },
+    {
+      "path": "client-runtime/ascend910b-remote/production-runtime.mjs",
+      "digest": "sha256:7f2eb4d0ccd2f2f7780291442e8065ab3e5f4f821c770bc28c3a91a689b9d25f",
+      "bytes": 9997
+    },
+    {
+      "path": "client-runtime/ascend910b-remote/protocol.mjs",
+      "digest": "sha256:19ec2f734a21b4e6baa0926c5f19cd65ed26868c6d73823aff6b0660bbd999a9",
+      "bytes": 1750
+    },
+    {
+      "path": "client-runtime/ascend910b-remote/putty-stdio.mjs",
+      "digest": "sha256:c41085d7bf535ce5ebc66b7c074d669687de10b5554e78b26a04818735e17971",
+      "bytes": 8461
+    },
+    {
+      "path": "client-runtime/ascend910b-remote/reviewed-candidate-intake.mjs",
+      "digest": "sha256:a5067021148a6c43ba4151e3808a161e59105e0202f4e855ee3623a370ed9599",
+      "bytes": 4938
+    },
+    {
+      "path": "client-runtime/ascend910b-remote/rpc-journal.mjs",
+      "digest": "sha256:c0c3caa4552b4025341bc6fd6a54e8bbb10383dff3bd4610ad096f8c2b3f08e1",
+      "bytes": 4691
+    },
+    {
+      "path": "client-runtime/ascend910b-remote/serve.mjs",
+      "digest": "sha256:71e1206d974a97550df5f7b5984b5c801be7ea088d99a4cbe7a58f11352b820f",
+      "bytes": 7758
+    },
+    {
+      "path": "client-runtime/ascend910b-remote/stdio-lock.py",
+      "digest": "sha256:0a4f9c7c03dc8380dcca0ce2711d6ff3b5d036b3107af2ba69761381a434aa72",
+      "bytes": 1744
+    },
+    {
+      "path": "client-runtime/ascend910b-remote/stdio.mjs",
+      "digest": "sha256:8909219d11f10a3d7c764b75e9c066ce7b56910a9f4597b42965efeed0defc49",
+      "bytes": 8195
+    },
+    {
+      "path": "client-runtime/ascend910b-remote/worker.mjs",
+      "digest": "sha256:38ab62d483aa69ba926f6b7144c4bf32a24e3ef972c7d40e99644e620d9b1ba3",
+      "bytes": 7332
+    },
+    {
+      "path": "client-runtime/baseline-materializer.mjs",
+      "digest": "sha256:df02739b82baa3c0f57f6c74d94f63a28627968dc6469c15eb85f48d6337e225",
+      "bytes": 7667
+    },
+    {
+      "path": "client-runtime/baseline-resolver.mjs",
+      "digest": "sha256:abe0ce12440cc65c7f3998d72c1629aeac5ce33e1e849d3aa00d3922d5983f9f",
+      "bytes": 19797
+    },
+    {
+      "path": "client-runtime/best-candidate-export.mjs",
+      "digest": "sha256:28e0a6f2db3aa80aba761876ad6c0a785e4fcfa116f1c1f965f5ef81566de8eb",
+      "bytes": 10922
+    },
+    {
+      "path": "client-runtime/business-acceptance.mjs",
+      "digest": "sha256:f3fd5f6cbb67330165a50f2ee4ecdc3ccca7baded8ed3082e54c8a4d11721145",
+      "bytes": 7020
+    },
+    {
+      "path": "client-runtime/cancellation-contract.mjs",
+      "digest": "sha256:3c951235cb1edda41918c24dfc54c422807f0513f8d3f02c79691cf074e03fb8",
+      "bytes": 7443
+    },
+    {
+      "path": "client-runtime/candidate-generation/admission.mjs",
+      "digest": "sha256:00bfb0a35799b7827bfd54aef55d7ea0624e472cd18f5ff8dc314d31c7568066",
+      "bytes": 13877
+    },
+    {
+      "path": "client-runtime/candidate-generation/classification.mjs",
+      "digest": "sha256:21cd8bc9526ba257336d833760648a2fd874a8bdc4aa7d28c9ea4001d2c382ac",
+      "bytes": 10215
+    },
+    {
+      "path": "client-runtime/candidate-generation/index.mjs",
+      "digest": "sha256:ae917c6f745e6614af796a01a6d9c50e06928fc9c059f160ec162a5a74087495",
+      "bytes": 601
+    },
+    {
+      "path": "client-runtime/candidate-generation/prompt.mjs",
+      "digest": "sha256:5f38fe46bf2fc28ba1a288594753f602f39f9fd691e86f7f1f421b1b3b5d0fce",
+      "bytes": 13288
+    },
+    {
+      "path": "client-runtime/claude-client.mjs",
+      "digest": "sha256:72443131b647f1f5b0983167b281f626c0d7a324906a229c71ef333d5d304da6",
+      "bytes": 71307
+    },
+    {
+      "path": "client-runtime/claude-execution-retirement.mjs",
+      "digest": "sha256:e3ddbe5159381307d64b8187d5df296b53e3cd177fe4a1fff0406b74cb501b18",
+      "bytes": 9138
+    },
+    {
+      "path": "client-runtime/claude-host-recovery.mjs",
+      "digest": "sha256:2f29ab440e4e8e84cc504a4e0d402418a9b6dbe3ff10ec19acb6cdaede2857a2",
+      "bytes": 9180
+    },
+    {
+      "path": "client-runtime/claude-job-loss-preview.mjs",
+      "digest": "sha256:92e615648f574524f8b9ab77f08efe05ae181bac70ed4feca986068fd7d22625",
+      "bytes": 7472
+    },
+    {
+      "path": "client-runtime/claude-job-loss-retirement.mjs",
+      "digest": "sha256:c40323eae2dd21a00013203a21668ebe2ccbdee30ed440a75a17884d63f55d77",
+      "bytes": 15082
+    },
+    {
+      "path": "client-runtime/claude-permission-surface.mjs",
+      "digest": "sha256:45a42aa45dd8a5295de25962cfe849cc206cfe819b7347984b05f85f7098ecd4",
+      "bytes": 4443
+    },
+    {
+      "path": "client-runtime/claude-process-supervisor.mjs",
+      "digest": "sha256:3b37d2e53824d921101894bbed683c5ebe1df00a518bb20b2dc771045e40221c",
+      "bytes": 12518
+    },
+    {
+      "path": "client-runtime/cli-command.mjs",
+      "digest": "sha256:990406fdcb360b9eb7fdd4bed3f8efd36d318bc3457ef93ad9c0417f7b5f4338",
+      "bytes": 2436
+    },
+    {
+      "path": "client-runtime/codex-client.mjs",
+      "digest": "sha256:f6e4e8f8bc4f92c9d22c35fb52445a4cf993ddeb38c8b3b9d4bb6def5af027ee",
+      "bytes": 49791
+    },
+    {
+      "path": "client-runtime/command-journal.mjs",
+      "digest": "sha256:2849c1b8474aafcb28fd90d5652a4fd4655ee08f10f18bd2bd9524234303d3b3",
+      "bytes": 17637
+    },
+    {
+      "path": "client-runtime/correctness-coverage.mjs",
+      "digest": "sha256:7a008d88311778e1c833f913e38f906bf8bce1dce52c2cf5d835d527af11028f",
+      "bytes": 4771
+    },
+    {
+      "path": "client-runtime/evidence-decision.mjs",
+      "digest": "sha256:2780dd5e16bdf5e9e0fc75ef354bf8c89514670f896f239365e929bb4063d8aa",
+      "bytes": 28884
+    },
+    {
+      "path": "client-runtime/evidence-state.mjs",
+      "digest": "sha256:07b28e664ab90b9ba70db61eb16b6ed5dc7ab8341a903b1856e99402939c7362",
+      "bytes": 3551
+    },
+    {
+      "path": "client-runtime/execution-package-contract.mjs",
+      "digest": "sha256:078d8aef56d3bb7de3e56b0767b7446030b9a017dc6e1e47f61bc19f50dd2145",
+      "bytes": 9344
+    },
+    {
+      "path": "client-runtime/execution-package-import.mjs",
+      "digest": "sha256:d26b0540c58576790978ea731b1c6a6246ba05bdbe0d3c26910fd3423e44cfec",
+      "bytes": 11528
+    },
+    {
+      "path": "client-runtime/execution-package-store.mjs",
+      "digest": "sha256:6a3bb2b7788839fd7b4763aeaee1bbffa5e63040157827c6970d588e8b3d42a9",
+      "bytes": 23242
+    },
+    {
+      "path": "client-runtime/experience-contract.mjs",
+      "digest": "sha256:28dfb2b8cc476d998f69f0e112ea69403648c36adaf13e5c54ad0957055dab40",
+      "bytes": 53006
+    },
+    {
+      "path": "client-runtime/experience-repository.mjs",
+      "digest": "sha256:56c33b693c4d5c3efc424b1aa271ac5762ecf83e44b069503f65083d1025912d",
+      "bytes": 6085
+    },
+    {
+      "path": "client-runtime/experience-selection.mjs",
+      "digest": "sha256:165038ac2bf1fb80749ebeb0011e64fd435119ea9ff81a06c3e7aebfd3dfd131",
+      "bytes": 20964
+    },
+    {
+      "path": "client-runtime/experiment-brief.mjs",
+      "digest": "sha256:dcf097a8e0e86ac624069eaf9aea24242c98d996a1fe4b1834110639edfec532",
+      "bytes": 1535
+    },
+    {
+      "path": "client-runtime/experiment-memory.mjs",
+      "digest": "sha256:880129597d304311af4e711815ece8d182aaef62d6f8fb3bb6870c67d3033c38",
+      "bytes": 9882
+    },
+    {
+      "path": "client-runtime/experiment-storage.mjs",
+      "digest": "sha256:baa9c2fdca1121601d320b953eb853b34e6068b6cffea95356e586c75e0347f9",
+      "bytes": 13265
+    },
+    {
+      "path": "client-runtime/fixed-operator-profiles.mjs",
+      "digest": "sha256:8b171eb82c6212b439ee93402f9e4cddb8f77de61a3795de840bfd4a776c0856",
+      "bytes": 38679
+    },
+    {
+      "path": "client-runtime/generation-origin.mjs",
+      "digest": "sha256:37221d0c58b8a240de0764f2cd45c911402dfa7fe5c7f45eb7f60a3123bd2772",
+      "bytes": 5696
+    },
+    {
+      "path": "client-runtime/generation-preparation.mjs",
+      "digest": "sha256:9d64623129da775234c985db74eeaf0c0028d5c6b6544eaa06312398fd1bab17",
+      "bytes": 1869
+    },
+    {
+      "path": "client-runtime/git-environment.mjs",
+      "digest": "sha256:8c9cb361c174899a0c253bcdf189cad86acec9388b335a70235552f576584b85",
+      "bytes": 1982
+    },
+    {
+      "path": "client-runtime/iteration-evaluation.mjs",
+      "digest": "sha256:11d618b25dbbd384e25b491a96111947f4ae5320d803cbe824b3c0197a32bb39",
+      "bytes": 16338
+    },
+    {
+      "path": "client-runtime/iteration-loop.mjs",
+      "digest": "sha256:f36f8d17d1fd33e3ae3bad754de67f4af5534be7d8d78fdddde9eedd6d82b45d",
+      "bytes": 128810
+    },
+    {
+      "path": "client-runtime/iteration-trace-store.mjs",
+      "digest": "sha256:b1e2824f3810c038e17295ec07b435cccbed0e21187845e325b20a41ce7abed6",
+      "bytes": 7366
+    },
+    {
+      "path": "client-runtime/iteration-trace.mjs",
+      "digest": "sha256:c8ec09aaf4b5463b5da79bdb72462d6819757a1434a593151e8afdc0dd1f0774",
+      "bytes": 4297
+    },
+    {
+      "path": "client-runtime/kernel-wiki-import.mjs",
+      "digest": "sha256:94bb86347eb05c776dac104bee2021d704ce015a63f239e556c5eb55603f60c6",
+      "bytes": 38267
+    },
+    {
+      "path": "client-runtime/knowledge-state.mjs",
+      "digest": "sha256:fe5d5482754e273e0076902b4421b6e327176c1bac405d3ad6ac42c81d704ea6",
+      "bytes": 39104
+    },
+    {
+      "path": "client-runtime/local-c500-runtime-contract.mjs",
+      "digest": "sha256:50f18d7aad21cdbd90fd1929f7709a5028e6415cccf48c50ed008841f70db311",
+      "bytes": 361
+    },
+    {
+      "path": "client-runtime/local-c500-service-client.mjs",
+      "digest": "sha256:7a64eec633ec515938c49eb5771be5d773cc508a51b62f5c2da2f41004775f29",
+      "bytes": 69784
+    },
+    {
+      "path": "client-runtime/local-c500-state-migration.mjs",
+      "digest": "sha256:ba0099a66ad67a00572463b21910f243318505f12c543c2c4f98a606bf2a6d65",
+      "bytes": 7931
+    },
+    {
+      "path": "client-runtime/local-server.mjs",
+      "digest": "sha256:3c07704742a770c59e0dd1bda004fae52038855803e444b9b29a8268e31dba0a",
+      "bytes": 60600
+    },
+    {
+      "path": "client-runtime/local-shared-gpu-package-adapter.mjs",
+      "digest": "sha256:d9133d6afbb5877ca177670e08c84accc3846b6f16dace34fe65970f3d9ef223",
+      "bytes": 19005
+    },
+    {
+      "path": "client-runtime/metax-c500/index.mjs",
+      "digest": "sha256:31324b864c78f480309314301bd45bb7477f9e28b24fd020db106028109c9d26",
+      "bytes": 70
+    },
+    {
+      "path": "client-runtime/metax-c500/package-adapter.mjs",
+      "digest": "sha256:96729931a72d0ab7eb88b4c4d7ce779d526aa34bd0397c3f6b60f93b30b2dd5e",
+      "bytes": 13757
+    },
+    {
+      "path": "client-runtime/metax-c500/runtime.mjs",
+      "digest": "sha256:267187548c5a1e8dca5bb60678d2051cfbbffeea0eba923e5d8ca82c29cf392d",
+      "bytes": 6406
+    },
+    {
+      "path": "client-runtime/mission-intent.mjs",
+      "digest": "sha256:ccd3277012d52a64c6272693742c0c763ce66d57220d1b8fe6bbecc96a5511ec",
+      "bytes": 5712
+    },
+    {
+      "path": "client-runtime/mission-objective.mjs",
+      "digest": "sha256:1c7d1ae04bd0d476fe7a0a5d6afcc93672091e4bd6eeb549d2ef8e81d44343a6",
+      "bytes": 3540
+    },
+    {
+      "path": "client-runtime/mission-project-state.mjs",
+      "digest": "sha256:0234c163f47ef1671e336485ddcba6689b14b3924cf7ef1641055a0f1e471222",
+      "bytes": 66658
+    },
+    {
+      "path": "client-runtime/mission-state-shapes.mjs",
+      "digest": "sha256:94ae0bd5d81f06bdc0d1dd0790e58f048c07b84f2f9cdd84d3cf4136483c1f7c",
+      "bytes": 6271
+    },
+    {
+      "path": "client-runtime/mission-target-profile.mjs",
+      "digest": "sha256:10a63df2a80ee2bef8997d77dd58897a44d6ac3a5a106bfdbe34d924f8f73047",
+      "bytes": 3006
+    },
+    {
+      "path": "client-runtime/model-observation.mjs",
+      "digest": "sha256:2625f6fb7958d6064770c9c7919ce43d272574be050e8f0e20a8e46e6c95143d",
+      "bytes": 16270
+    },
+    {
+      "path": "client-runtime/muxi-device.mjs",
+      "digest": "sha256:681bc3a9240cdfc752e26c3d6c679d535f278dd0561fac21c7fa1caf0d32ede4",
+      "bytes": 1466
+    },
+    {
+      "path": "client-runtime/native-directory-picker.mjs",
+      "digest": "sha256:14cd5aa0aeacd3d7dbb13035b6b9b89d9faaca0d1767db4766cfac991b62f7b4",
+      "bytes": 2374
+    },
+    {
+      "path": "client-runtime/opencode-client.mjs",
+      "digest": "sha256:2e14cb1d6c4b2bf2a61774ba4dd50a1d63879d3cb06246245f080368708539b5",
+      "bytes": 2813
+    },
+    {
+      "path": "client-runtime/operator-language.mjs",
+      "digest": "sha256:91fdbe4f5321335d9f837503c296ca5698952adf87d62d96675b53f5b41e55e0",
+      "bytes": 13118
+    },
+    {
+      "path": "client-runtime/operator-test-evidence.mjs",
+      "digest": "sha256:0322b6f089696c399d9f9a5ada8077aef90164b71cba5879a1b1944c673b882d",
+      "bytes": 50060
+    },
+    {
+      "path": "client-runtime/operator-test-queue.mjs",
+      "digest": "sha256:77e1c570c781fc131916635fffb4fe7e5da411c0eb24530e2bd4414f75e35f28",
+      "bytes": 25138
+    },
+    {
+      "path": "client-runtime/operator-test-tool.mjs",
+      "digest": "sha256:f90cd8ffa2d068b8a410f5339b9b369ad7259a3d2a9954c018e0d6ea88bfcc1c",
+      "bytes": 3659
+    },
+    {
+      "path": "client-runtime/pending-attempt-workspace.mjs",
+      "digest": "sha256:b06cddc42b1fdb9e5b62b680a943ba81e2ce732626b39ca4388711ca359c5ea5",
+      "bytes": 7754
+    },
+    {
+      "path": "client-runtime/pending-attempt.mjs",
+      "digest": "sha256:9402b918f2e5e5ce2c3005ae92acd3b1ae9604640b144cbebb505498b0743cc8",
+      "bytes": 6906
+    },
+    {
+      "path": "client-runtime/pending-candidate-bundle-contract.mjs",
+      "digest": "sha256:a7b1ca7f2b0acfb99fb7740cfde6edbae6fd8da636928268766e2e418b08adf7",
+      "bytes": 13113
+    },
+    {
+      "path": "client-runtime/pending-candidate-store.mjs",
+      "digest": "sha256:22b1d472d251013add563df1fe9d955be99f519e86fc98eb4aa081fb5539cbb5",
+      "bytes": 20326
+    },
+    {
+      "path": "client-runtime/pending-feedback.mjs",
+      "digest": "sha256:7e2b53314e09e1407e19a499b807e1769df4a1ad0cc5617cb2cf2e74218346fc",
+      "bytes": 8865
+    },
+    {
+      "path": "client-runtime/pending-test-contract.mjs",
+      "digest": "sha256:78506fb5f21b530c06600ee30047d58a05d456279bb83289e93c1e91f382a18d",
+      "bytes": 8060
+    },
+    {
+      "path": "client-runtime/platform-runtime.mjs",
+      "digest": "sha256:9e3806ae91056114031b138b368a0eeed10e9b9eb2e9d1b9727451c17e609071",
+      "bytes": 4465
+    },
+    {
+      "path": "client-runtime/posix-process-identity.mjs",
+      "digest": "sha256:67f8f0a284c16f856701ba53699502948edb3767ffaabae81034af0c70cf70be",
+      "bytes": 2627
+    },
+    {
+      "path": "client-runtime/posix-process-supervisor.mjs",
+      "digest": "sha256:f047f3d30f605050fcb8a6bd10b6a8c981433dfdfe2caa76e3cf0f7ff773c939",
+      "bytes": 12427
+    },
+    {
+      "path": "client-runtime/research-policy.mjs",
+      "digest": "sha256:af463013b7c49855ad3ccbfe5a774993692f502ffe9f55c3c5a60795882a62b0",
+      "bytes": 13122
+    },
+    {
+      "path": "client-runtime/reviewed-candidate-contract.mjs",
+      "digest": "sha256:807ac4f1732fc148ce2fb4b7e47c938b09878043df16950d6a40064fe94f279e",
+      "bytes": 6874
+    },
+    {
+      "path": "client-runtime/round-budget-contract.mjs",
+      "digest": "sha256:330092ba5121294aca7e68e1ed797b10dc8bcfd7e3dab565585320d3a0134a5b",
+      "bytes": 6488
+    },
+    {
+      "path": "client-runtime/runner-aliases.mjs",
+      "digest": "sha256:157be90015e651fc6970dc91236df80a731335f9070f847a66c5669a5fa30fc5",
+      "bytes": 2385
+    },
+    {
+      "path": "client-runtime/runtime-events.mjs",
+      "digest": "sha256:af1ce0a7a9a3f2f093573f9cb3ec279134349c29c9e9030945b118d7db948850",
+      "bytes": 1270
+    },
+    {
+      "path": "client-runtime/semantic-snapshot.mjs",
+      "digest": "sha256:c9e1a436253ac47c0b3925c33200547a957885b1922d2cb15ec1062ef83f51d8",
+      "bytes": 15498
+    },
+    {
+      "path": "client-runtime/server/baseline-routes.mjs",
+      "digest": "sha256:679c1368f595432273599c9dcfa25faf972efadfbfa5188cece04394be4723a6",
+      "bytes": 893
+    },
+    {
+      "path": "client-runtime/server/candidate-validation-routes.mjs",
+      "digest": "sha256:a624428fdf11e52e015cf2c9be33b9e58154b0d9909c1455124a5aa41abdb68f",
+      "bytes": 5225
+    },
+    {
+      "path": "client-runtime/server/decision-routes.mjs",
+      "digest": "sha256:95e6541165d7e304ee3f1c3facc9fffbc9718c13b66a246e7d2fe7d7adabbff8",
+      "bytes": 1702
+    },
+    {
+      "path": "client-runtime/server/execution-package-routes.mjs",
+      "digest": "sha256:52d98cdd63e0b2c0b7f0b49abc880a90572114969df384c629368d5f24898f89",
+      "bytes": 547
+    },
+    {
+      "path": "client-runtime/server/experience-routes.mjs",
+      "digest": "sha256:4c2dfcf88f895ff4d6a404aca26cccae53d8d87d7ad2c0d39906010ffdb2987f",
+      "bytes": 1894
+    },
+    {
+      "path": "client-runtime/server/filesystem-routes.mjs",
+      "digest": "sha256:6be0b1b7b3afee8c39a3d38d933c5b429ba1858ed10b189ba029f4dc839ecbd9",
+      "bytes": 1012
+    },
+    {
+      "path": "client-runtime/server/filesystem-service.mjs",
+      "digest": "sha256:aa3bc4f49e670e2ca4a1898a6c200eefefd5fc0361703ba7c32266555b48948e",
+      "bytes": 2234
+    },
+    {
+      "path": "client-runtime/server/http.mjs",
+      "digest": "sha256:c38d86d06b750d24945f286f5e31e9f15d3ea93a79823f1e75bfbaba8e94e59a",
+      "bytes": 10702
+    },
+    {
+      "path": "client-runtime/server/iteration-trace-routes.mjs",
+      "digest": "sha256:b96223238ae02b2d65458c2b22f13107a10925f58d8649be5921acb32d9e3a9c",
+      "bytes": 846
+    },
+    {
+      "path": "client-runtime/server/knowledge-routes.mjs",
+      "digest": "sha256:912678fe91283ba5c6fdbeb4c8f3316e2f1c221b6592c8711cd956ab97c62ace",
+      "bytes": 1282
+    },
+    {
+      "path": "client-runtime/server/mission-control-routes.mjs",
+      "digest": "sha256:a25f93d555234531aeb0d6d7eb880d0be856414218a571393b7847e361f9d7e0",
+      "bytes": 2133
+    },
+    {
+      "path": "client-runtime/server/mission-query-routes.mjs",
+      "digest": "sha256:30dfd1eac56c3df3b11f2c010d0ba4edfaa0704457de736970229b2dbddd1a4e",
+      "bytes": 1455
+    },
+    {
+      "path": "client-runtime/server/mission-routes.mjs",
+      "digest": "sha256:91ecb75aef4135e755f68b6cdc84719d1e97bf5585a69f3a052358e0e6fa9737",
+      "bytes": 1072
+    },
+    {
+      "path": "client-runtime/server/operator-test-routes.mjs",
+      "digest": "sha256:78f09c81c334df5d5846cb3ac21ec035ef2c4443fbbb51572385036c8919b650",
+      "bytes": 960
+    },
+    {
+      "path": "client-runtime/server/project-routes.mjs",
+      "digest": "sha256:810eb6166104d3ba2d217adea09f300d219cf5b0232c83bb0354204934b3e9bf",
+      "bytes": 2304
+    },
+    {
+      "path": "client-runtime/server/research-routes.mjs",
+      "digest": "sha256:c861356adbbdb44061d4882144694d077a362e50b3196893f486127fa4682082",
+      "bytes": 1225
+    },
+    {
+      "path": "client-runtime/server/reset-routes.mjs",
+      "digest": "sha256:9ea33d313cfa08d890681e6b613fa687dffc6310e8dadb3ecf1a1d9ccecc3d78",
+      "bytes": 387
+    },
+    {
+      "path": "client-runtime/server/review-action-routes.mjs",
+      "digest": "sha256:6a06ace93b8b03faf7d50d5c07c68e9cdc1f6567cd65be3bb6e1c3d158cb47f1",
+      "bytes": 1987
+    },
+    {
+      "path": "client-runtime/server/run-routes.mjs",
+      "digest": "sha256:5afe51ca90b0d3c483e0c445d64893284900274f56d7d1c9ac447305196c9129",
+      "bytes": 1223
+    },
+    {
+      "path": "client-runtime/server/runtime-advance-routes.mjs",
+      "digest": "sha256:4620e2f517c99fea93f5e8124bcc8d0975b9eacffb8ae15cdc00464983e6c2a4",
+      "bytes": 278
+    },
+    {
+      "path": "client-runtime/server/runtime-query-routes.mjs",
+      "digest": "sha256:f22bb92a4d4842438cd20c3a57e41cbf815563b1927e1067ca4f4b318f645495",
+      "bytes": 856
+    },
+    {
+      "path": "client-runtime/server/runtime-state-routes.mjs",
+      "digest": "sha256:0dcee53821cd6d623f6a01c3361f297694ba7caef89c23a3f9149b5935da844c",
+      "bytes": 550
+    },
+    {
+      "path": "client-runtime/server/semantic-routes.mjs",
+      "digest": "sha256:079361979788bdb1d844b48e57a956b0b84123d4a5115c7d6296f9cd34872aee",
+      "bytes": 750
+    },
+    {
+      "path": "client-runtime/server/system-routes.mjs",
+      "digest": "sha256:9b9b014009f4c67143c9893d7d5a1b55259b6105c483ca21e550254c029930ce",
+      "bytes": 1006
+    },
+    {
+      "path": "client-runtime/shared-gpu-runtime.mjs",
+      "digest": "sha256:0b30e56bacf105c85304de006dd00428ca182fb6753d36d3ee4248f80035d85a",
+      "bytes": 5298
+    },
+    {
+      "path": "client-runtime/source-mirror-policy.mjs",
+      "digest": "sha256:3ec5eb89cca29f08d4a5e31aefff3fdd823822260c0bb065742be33e77eff7af",
+      "bytes": 8619
+    },
+    {
+      "path": "client-runtime/source-registry-integrity.mjs",
+      "digest": "sha256:ee94868a21ca2e19fe9805392c7aa03e434f7ea6fd3901de6eea182534990b25",
+      "bytes": 4587
+    },
+    {
+      "path": "client-runtime/state-identifiers.mjs",
+      "digest": "sha256:90251e433e29e8c3c13d88971a566c2bd0a5d99bb97f43f2d456131b2a2f74a4",
+      "bytes": 508
+    },
+    {
+      "path": "client-runtime/state-initialization.mjs",
+      "digest": "sha256:e22aba504b3baa0b85fd5b538cf1cf43f56767fb8c2ea9fb60f7d6016b5ddcb8",
+      "bytes": 6680
+    },
+    {
+      "path": "client-runtime/state-reference-data.mjs",
+      "digest": "sha256:9f46c4768d9cd72ded86045892a9f7276f2317d6c606caed62d187bceb96ccc5",
+      "bytes": 11945
+    },
+    {
+      "path": "client-runtime/state-reference-runtime.mjs",
+      "digest": "sha256:889f42a31fd77d69874df457fc8adefd0c53ee8b66ea3644a782ce1ff5eacebd",
+      "bytes": 8765
+    },
+    {
+      "path": "client-runtime/state-repository.mjs",
+      "digest": "sha256:c910b33f621c362019560b0b334b015582e0e64af06a252054eba58e2bc09435",
+      "bytes": 1956
+    },
+    {
+      "path": "client-runtime/state-snapshot-storage.mjs",
+      "digest": "sha256:c3a208247a594ab75618bfc23ba1fff94b7f7334ab60510a968d57d7eef35233",
+      "bytes": 3848
+    },
+    {
+      "path": "client-runtime/state-store.mjs",
+      "digest": "sha256:089bc4987cc49a1dd9c526661f5b1c9291b54940d02f0fcc891c36010173bb6b",
+      "bytes": 9227
+    },
+    {
+      "path": "client-runtime/state-workspace.mjs",
+      "digest": "sha256:6c47dbda33fdec30449774d65fbad6a1ed61ed790e84479103ce891da0b147d6",
+      "bytes": 18711
+    },
+    {
+      "path": "client-runtime/storage-paths.mjs",
+      "digest": "sha256:741ba2842a0ef01f84aedff0b5d742286dbe837d568fb250a7d20c5f802827fc",
+      "bytes": 923
+    },
+    {
+      "path": "client-runtime/target-capability-registry.mjs",
+      "digest": "sha256:8fd554c5ed34f22393b8a4a77d826a5b5a708b72bf09867f4079fffef68b4910",
+      "bytes": 10740
+    },
+    {
+      "path": "client-runtime/test-service-client.mjs",
+      "digest": "sha256:daa4c801ed9162a9ba2f285ba9f24b661d1fe026c6af8254c0c11996975878a5",
+      "bytes": 4491
+    },
+    {
+      "path": "client-runtime/test-spec.mjs",
+      "digest": "sha256:e670a6f61425f29e7af2c545ca87f333aa70cd3c569d76a7ab588b4dbd21edf6",
+      "bytes": 10222
+    },
+    {
+      "path": "client-runtime/token-usage.mjs",
+      "digest": "sha256:56d23cfba983cf1f33fcb788c5dcb7b866012733232aba724000dff2adfcb2e4",
+      "bytes": 4275
+    },
+    {
+      "path": "client-runtime/windows-job-object.mjs",
+      "digest": "sha256:ccb849ae218c3cb347cfec52b14bcd90bdb1228e00a1d1ba1c5afb8029b8ee8e",
+      "bytes": 20679
+    },
+    {
+      "path": "client-runtime/workflow-error.mjs",
+      "digest": "sha256:883ec9187028edf42e64ead4e212962a83f0f49a56cd787b7080a991f9399691",
+      "bytes": 6648
+    },
+    {
+      "path": "client-runtime/workflow-kernel.mjs",
+      "digest": "sha256:53cea9ab6622d114d3a9697d4bf484e58801c07c6b46459747c16ac426206820",
+      "bytes": 10262
+    },
+    {
+      "path": "client-runtime/workspace-manager.mjs",
+      "digest": "sha256:edc44431b565aa0bb7f9e8e0a305cd506eb793ed557a1edb9a53be7af94e22f4",
+      "bytes": 55585
+    },
+    {
+      "path": "manual-examples/softmax-ascend910b/oracle.py",
+      "digest": "sha256:4c0409bb20d3f066c056920ee9d3bbaf73f2ba99fb9b3b43413932030c44c74f",
+      "bytes": 4782
+    },
+    {
+      "path": "manual-examples/softmax-ascend910b/run.py",
+      "digest": "sha256:8bf4096ef96a62536fdc378244334cdc7a72da13d51bed7fa334d022110bd881",
+      "bytes": 177
+    },
+    {
+      "path": "manual-examples/softmax-ascend910b/test-spec.json",
+      "digest": "sha256:3381e7c6c85f6b9e610371cee503f854119b1e8a90c5b06bf58835e15d0dcfb1",
+      "bytes": 2073
+    },
+    {
+      "path": "package.json",
+      "digest": "sha256:807aca354d37564c4eb72db0816a6853119ca0b702f55e76a8c0f95c892a73ba",
+      "bytes": 20928
+    },
+    {
+      "path": "tools/ascend910b/FILE_BOUNDARY.md",
+      "digest": "sha256:c32e660f7c53f99c30781588d04cf5e3bbd9e07e252d1e97f40e5f51f2e07aab",
+      "bytes": 8482
+    },
+    {
+      "path": "tools/ascend910b/README.md",
+      "digest": "sha256:a9bfc7a0fe11ab176372697f183d40a082e4e14bc85e1d00a73e1d77a9995007",
+      "bytes": 19014
+    },
+    {
+      "path": "tools/ascend910b/export-reviewed-candidate.mjs",
+      "digest": "sha256:9dd7ff95be8a899f8f04a64566c4c30ffccf4c54d33afa32d1f9b9d2437e5cf8",
+      "bytes": 2207
+    },
+    {
+      "path": "tools/ascend910b/file-boundary-resources.json",
+      "digest": "sha256:dec81d15788111e1de9348c3d0752297933a09f41909df661a911282d8ed5257",
+      "bytes": 14523
+    },
+    {
+      "path": "tools/ascend910b/file_boundary_launcher.py",
+      "digest": "sha256:8eba192445800818ec76993d844b647986c514c68661486d765c67b2bd04800f",
+      "bytes": 15980
+    },
+    {
+      "path": "tools/ascend910b/file_boundary_support.py",
+      "digest": "sha256:8caabf1d93ecd5edbbcf9b1db3b7844fea283785a72e5a6243038fee650a9353",
+      "bytes": 14540
+    },
+    {
+      "path": "tools/ascend910b/file_policy.py",
+      "digest": "sha256:476228296c3f3f8595cab078412d74f570fd97377a906979848b74f678409416",
+      "bytes": 8434
+    },
+    {
+      "path": "tools/ascend910b/in-container-baseline.mjs",
+      "digest": "sha256:57a5591e134b5876c93fee841a89493d824f30759c6fd051840cdec4477f72c2",
+      "bytes": 9497
+    },
+    {
+      "path": "tools/ascend910b/in-container-candidate.mjs",
+      "digest": "sha256:fb6de945456ad0801cfd6bed3f019cb0a5ad557f844554e7afa34e7a1202dd4e",
+      "bytes": 4435
+    },
+    {
+      "path": "tools/ascend910b/in-container-mission.json",
+      "digest": "sha256:7b1932701e2c5e9ae05a58ab38f875a99de830053ce8e82e42bca3c85da7f60f",
+      "bytes": 4922
+    },
+    {
+      "path": "tools/ascend910b/in-container-start.mjs",
+      "digest": "sha256:1ce76908c62b2f2dd0aa6ee2a3f7ca03afc1eeddb57b1201b561acc2344c25f3",
+      "bytes": 5440
+    },
+    {
+      "path": "tools/ascend910b/in_container_preflight.py",
+      "digest": "sha256:361590a1a16e724dff89fe5a1f6a96dc0d2a8f5976ead299f5b5d365542b897c",
+      "bytes": 3851
+    },
+    {
+      "path": "tools/ascend910b/runner.py",
+      "digest": "sha256:1610fc0ac9f56bd24c5c7b6129c61399b597da3c128a8c1f597bb5dfdf19f191",
+      "bytes": 32654
+    },
+    {
+      "path": "tools/local-c500-runner.py",
+      "digest": "sha256:5c3653e6caa227c8cd00d19359530ecbc9b2ebb18bf92a453bd9648c580f8fb3",
+      "bytes": 74397
+    },
+    {
+      "path": "tools/local-c500-tester/best-candidate-export.mjs",
+      "digest": "sha256:411886599206073c3f04a9c4acd51e0396b1694c8290f48425614bc45f4d04f8",
+      "bytes": 5559
+    },
+    {
+      "path": "tools/local-c500-tester/mission-history.mjs",
+      "digest": "sha256:db51d1feb017d91cdffd9630e2b9582411e0b8209550fa8216858f17c43de347",
+      "bytes": 8665
+    },
+    {
+      "path": "tools/local-c500-tester/mission-sources.mjs",
+      "digest": "sha256:fe986f746ce05ca620d08b1550475e59e8906de0478e00949464cfc3feb080a1",
+      "bytes": 17714
+    },
+    {
+      "path": "tools/local-c500-tester/mission-spec.mjs",
+      "digest": "sha256:a850f8bdb99a128e8d905ef72db8e858ae51853b8873a12eb0749439765f92bb",
+      "bytes": 33079
+    },
+    {
+      "path": "tools/local-c500-tester/operation-feedback.mjs",
+      "digest": "sha256:87d7bb1b0a2766c1b067468f79ba0f1667e38c6a96024ae3248c0cf9833a9485",
+      "bytes": 2774
+    },
+    {
+      "path": "tools/local-c500-tester/production-api.mjs",
+      "digest": "sha256:15f21c9d19f69678f421e37ab74243eb1d00ae8f9804488b33e6d0b77d9b5ee6",
+      "bytes": 87946
+    },
+    {
+      "path": "tools/local-c500-tester/runtime-attachment.mjs",
+      "digest": "sha256:503bb50cc4021d899960ce8cee5611879c2ad45ca01df4bedc7a78a1daff1a4a",
+      "bytes": 6771
+    },
+    {
+      "path": "tools/local-c500-tester/workflow-summary.mjs",
+      "digest": "sha256:8bdcd9ecc47e4db3553f8e62a53093caa526dea0aa5d640d76a773e03922aed8",
+      "bytes": 19472
+    }
+  ]
+}

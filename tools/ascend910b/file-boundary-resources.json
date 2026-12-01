@@ -1,0 +1,471 @@
+{
+  "candidateExecutionAllowed": false,
+  "compute": {
+    "logicalDevice": 3,
+    "operation": "float32 ones(2,npu:3)+1; synchronize(3); cpu readback",
+    "physicalMappingVerified": false,
+    "visibleDevices": 8
+  },
+  "containerId": "8e134b328e21945c0fedd0bf92350ee9d07c1d791485b596fb40da031d90ae88",
+  "frozen": true,
+  "loaderEnvironment": "/usr/local/Ascend/cann-9.0.0/aarch64-linux/lib64:/usr/local/Ascend/cann-9.0.0/aarch64-linux/lib64/plugin/opskernel:/usr/local/Ascend/cann-9.0.0/aarch64-linux/lib64/plugin/nnengine:/usr/local/Ascend/cann-9.0.0/opp/built-in/op_impl/ai_core/tbe/op_tiling:/usr/local/Ascend/driver/lib64:/usr/local/Ascend/driver/lib64/common:/usr/local/Ascend/driver/lib64/driver:/usr/local/Ascend/nnal/atb/9.0.0/atb/cxx_abi_1/lib:/usr/local/Ascend/cann-9.0.0/tools/aml/lib64:/usr/local/Ascend/cann-9.0.0/tools/aml/lib64/plugin:/usr/local/python3.11.15/lib",
+  "publishable": false,
+  "resourceSemantics": "resourceId/path/rights/identity + trusted parent byte pin; not Windows ACL receipt or product readiness",
+  "resources": [
+    {
+      "identity": {
+        "device": 51,
+        "gid": 0,
+        "inode": 338965427,
+        "kind": "directory",
+        "mode": "0o755",
+        "path": "/usr/local/python3.11.15",
+        "realPath": "/usr/local/python3.11.15",
+        "uid": 0
+      },
+      "path": "/usr/local/python3.11.15",
+      "resourceId": "runtime-0",
+      "rights": "read_execute",
+      "scope": "observed canonical directory unit; descendants permitted"
+    },
+    {
+      "identity": {
+        "device": 51,
+        "gid": 0,
+        "inode": 808663689,
+        "kind": "directory",
+        "mode": "0o755",
+        "path": "/usr/local/Ascend/cann-9.0.0",
+        "realPath": "/usr/local/Ascend/cann-9.0.0",
+        "uid": 0
+      },
+      "path": "/usr/local/Ascend/cann-9.0.0",
+      "resourceId": "runtime-1",
+      "rights": "read_execute",
+      "scope": "observed canonical directory unit; descendants permitted"
+    },
+    {
+      "identity": {
+        "device": 2053,
+        "gid": 0,
+        "inode": 134227149,
+        "kind": "directory",
+        "mode": "0o755",
+        "path": "/usr/local/Ascend/driver",
+        "realPath": "/usr/local/Ascend/driver",
+        "uid": 0
+      },
+      "path": "/usr/local/Ascend/driver",
+      "resourceId": "runtime-2",
+      "rights": "read_execute",
+      "scope": "observed canonical directory unit; descendants permitted"
+    },
+    {
+      "identity": {
+        "device": 2053,
+        "gid": 0,
+        "inode": 805315812,
+        "kind": "directory",
+        "mode": "0o755",
+        "path": "/usr/local/dcmi",
+        "realPath": "/usr/local/dcmi",
+        "uid": 0
+      },
+      "path": "/usr/local/dcmi",
+      "resourceId": "runtime-3",
+      "rights": "read_execute",
+      "scope": "observed canonical directory unit; descendants permitted"
+    },
+    {
+      "identity": {
+        "device": 51,
+        "gid": 0,
+        "inode": 539659459,
+        "kind": "directory",
+        "mode": "0o555",
+        "path": "/usr/local/Ascend/nnal/atb/9.0.0/atb/cxx_abi_1/lib",
+        "realPath": "/usr/local/Ascend/nnal/atb/9.0.0/atb/cxx_abi_1/lib",
+        "uid": 0
+      },
+      "path": "/usr/local/Ascend/nnal/atb/9.0.0/atb/cxx_abi_1/lib",
+      "resourceId": "runtime-4",
+      "rights": "read_execute",
+      "scope": "observed canonical directory unit; descendants permitted"
+    },
+    {
+      "identity": {
+        "device": 51,
+        "gid": 0,
+        "inode": 539895754,
+        "kind": "directory",
+        "mode": "0o755",
+        "path": "/usr/lib/aarch64-linux-gnu",
+        "realPath": "/usr/lib/aarch64-linux-gnu",
+        "uid": 0
+      },
+      "path": "/usr/lib/aarch64-linux-gnu",
+      "resourceId": "runtime-5",
+      "rights": "read_execute",
+      "scope": "observed canonical directory unit; descendants permitted"
+    },
+    {
+      "identity": {
+        "device": 51,
+        "gid": 0,
+        "inode": 271418004,
+        "kind": "directory",
+        "mode": "0o755",
+        "path": "/usr/local/lib",
+        "realPath": "/usr/local/lib",
+        "uid": 0
+      },
+      "path": "/usr/local/lib",
+      "resourceId": "runtime-6",
+      "rights": "read_execute",
+      "scope": "observed canonical directory unit; descendants permitted"
+    },
+    {
+      "identity": {
+        "device": 84,
+        "gid": 1000,
+        "inode": 55,
+        "kind": "character",
+        "major": 502,
+        "minor": 0,
+        "mode": "0o666",
+        "path": "/dev/davinci0",
+        "realPath": "/dev/davinci0",
+        "uid": 1000
+      },
+      "path": "/dev/davinci0",
+      "resourceId": "device-davinci0",
+      "rights": "device_read_write",
+      "scope": "exact existing character inode; no /dev directory grant"
+    },
+    {
+      "identity": {
+        "device": 84,
+        "gid": 1000,
+        "inode": 56,
+        "kind": "character",
+        "major": 502,
+        "minor": 1,
+        "mode": "0o666",
+        "path": "/dev/davinci1",
+        "realPath": "/dev/davinci1",
+        "uid": 1000
+      },
+      "path": "/dev/davinci1",
+      "resourceId": "device-davinci1",
+      "rights": "device_read_write",
+      "scope": "exact existing character inode; no /dev directory grant"
+    },
+    {
+      "identity": {
+        "device": 84,
+        "gid": 1000,
+        "inode": 57,
+        "kind": "character",
+        "major": 502,
+        "minor": 2,
+        "mode": "0o666",
+        "path": "/dev/davinci2",
+        "realPath": "/dev/davinci2",
+        "uid": 1000
+      },
+      "path": "/dev/davinci2",
+      "resourceId": "device-davinci2",
+      "rights": "device_read_write",
+      "scope": "exact existing character inode; no /dev directory grant"
+    },
+    {
+      "identity": {
+        "device": 84,
+        "gid": 1000,
+        "inode": 58,
+        "kind": "character",
+        "major": 502,
+        "minor": 3,
+        "mode": "0o666",
+        "path": "/dev/davinci3",
+        "realPath": "/dev/davinci3",
+        "uid": 1000
+      },
+      "path": "/dev/davinci3",
+      "resourceId": "device-davinci3",
+      "rights": "device_read_write",
+      "scope": "exact existing character inode; no /dev directory grant"
+    },
+    {
+      "identity": {
+        "device": 84,
+        "gid": 1000,
+        "inode": 59,
+        "kind": "character",
+        "major": 502,
+        "minor": 4,
+        "mode": "0o666",
+        "path": "/dev/davinci4",
+        "realPath": "/dev/davinci4",
+        "uid": 1000
+      },
+      "path": "/dev/davinci4",
+      "resourceId": "device-davinci4",
+      "rights": "device_read_write",
+      "scope": "exact existing character inode; no /dev directory grant"
+    },
+    {
+      "identity": {
+        "device": 84,
+        "gid": 1000,
+        "inode": 60,
+        "kind": "character",
+        "major": 502,
+        "minor": 5,
+        "mode": "0o666",
+        "path": "/dev/davinci5",
+        "realPath": "/dev/davinci5",
+        "uid": 1000
+      },
+      "path": "/dev/davinci5",
+      "resourceId": "device-davinci5",
+      "rights": "device_read_write",
+      "scope": "exact existing character inode; no /dev directory grant"
+    },
+    {
+      "identity": {
+        "device": 84,
+        "gid": 1000,
+        "inode": 61,
+        "kind": "character",
+        "major": 502,
+        "minor": 6,
+        "mode": "0o666",
+        "path": "/dev/davinci6",
+        "realPath": "/dev/davinci6",
+        "uid": 1000
+      },
+      "path": "/dev/davinci6",
+      "resourceId": "device-davinci6",
+      "rights": "device_read_write",
+      "scope": "exact existing character inode; no /dev directory grant"
+    },
+    {
+      "identity": {
+        "device": 84,
+        "gid": 1000,
+        "inode": 62,
+        "kind": "character",
+        "major": 502,
+        "minor": 7,
+        "mode": "0o666",
+        "path": "/dev/davinci7",
+        "realPath": "/dev/davinci7",
+        "uid": 1000
+      },
+      "path": "/dev/davinci7",
+      "resourceId": "device-davinci7",
+      "rights": "device_read_write",
+      "scope": "exact existing character inode; no /dev directory grant"
+    },
+    {
+      "identity": {
+        "device": 84,
+        "gid": 1000,
+        "inode": 63,
+        "kind": "character",
+        "major": 503,
+        "minor": 0,
+        "mode": "0o666",
+        "path": "/dev/davinci_manager",
+        "realPath": "/dev/davinci_manager",
+        "uid": 1000
+      },
+      "path": "/dev/davinci_manager",
+      "resourceId": "device-davinci_manager",
+      "rights": "device_read_write",
+      "scope": "exact existing character inode; no /dev directory grant"
+    },
+    {
+      "identity": {
+        "device": 84,
+        "gid": 1000,
+        "inode": 64,
+        "kind": "character",
+        "major": 500,
+        "minor": 0,
+        "mode": "0o666",
+        "path": "/dev/devmm_svm",
+        "realPath": "/dev/devmm_svm",
+        "uid": 1000
+      },
+      "path": "/dev/devmm_svm",
+      "resourceId": "device-devmm_svm",
+      "rights": "device_read_write",
+      "scope": "exact existing character inode; no /dev directory grant"
+    },
+    {
+      "identity": {
+        "device": 84,
+        "gid": 1000,
+        "inode": 79,
+        "kind": "character",
+        "major": 499,
+        "minor": 0,
+        "mode": "0o666",
+        "path": "/dev/hisi_hdc",
+        "realPath": "/dev/hisi_hdc",
+        "uid": 1000
+      },
+      "path": "/dev/hisi_hdc",
+      "resourceId": "device-hisi_hdc",
+      "rights": "device_read_write",
+      "scope": "exact existing character inode; no /dev directory grant"
+    },
+    {
+      "identity": {
+        "device": 84,
+        "gid": 0,
+        "inode": 121,
+        "kind": "character",
+        "major": 1,
+        "minor": 3,
+        "mode": "0o666",
+        "path": "/dev/null",
+        "realPath": "/dev/null",
+        "uid": 0
+      },
+      "path": "/dev/null",
+      "resourceId": "device-null",
+      "rights": "device_read_write",
+      "scope": "exact existing character inode; no /dev directory grant"
+    },
+    {
+      "identity": {
+        "device": 84,
+        "gid": 0,
+        "inode": 252,
+        "kind": "character",
+        "major": 1,
+        "minor": 9,
+        "mode": "0o666",
+        "path": "/dev/urandom",
+        "realPath": "/dev/urandom",
+        "uid": 0
+      },
+      "path": "/dev/urandom",
+      "resourceId": "device-urandom",
+      "rights": "device_read",
+      "scope": "exact existing character inode; no /dev directory grant"
+    },
+    {
+      "identityPolicy": "fresh trusted-parent canonical inode and root/no022 metadata; pinned into child receipt",
+      "kind": "regular",
+      "optional": true,
+      "path": "/etc/ld.so.cache",
+      "resourceId": "runtime-metadata-0",
+      "rights": "read"
+    },
+    {
+      "identityPolicy": "fresh trusted-parent canonical inode and root/no022 metadata; pinned into child receipt",
+      "kind": "regular",
+      "optional": true,
+      "path": "/etc/passwd",
+      "resourceId": "runtime-metadata-1",
+      "rights": "read"
+    },
+    {
+      "identityPolicy": "fresh trusted-parent canonical inode and root/no022 metadata; pinned into child receipt",
+      "kind": "regular",
+      "optional": true,
+      "path": "/etc/group",
+      "resourceId": "runtime-metadata-2",
+      "rights": "read"
+    },
+    {
+      "identityPolicy": "fresh trusted-parent canonical inode and root/no022 metadata; pinned into child receipt",
+      "kind": "regular",
+      "optional": true,
+      "path": "/etc/nsswitch.conf",
+      "resourceId": "runtime-metadata-3",
+      "rights": "read"
+    },
+    {
+      "identityPolicy": "fresh trusted-parent canonical inode and root/no022 metadata; pinned into child receipt",
+      "kind": "regular",
+      "optional": true,
+      "path": "/etc/hosts",
+      "resourceId": "runtime-metadata-4",
+      "rights": "read"
+    },
+    {
+      "identityPolicy": "fresh trusted-parent canonical inode and root/no022 metadata; pinned into child receipt",
+      "kind": "regular",
+      "optional": true,
+      "path": "/etc/localtime",
+      "resourceId": "runtime-metadata-5",
+      "rights": "read"
+    },
+    {
+      "identityPolicy": "fresh trusted-parent canonical inode and root/no022 metadata; pinned into child receipt",
+      "kind": "regular",
+      "optional": true,
+      "path": "/etc/os-release",
+      "resourceId": "runtime-metadata-6",
+      "rights": "read"
+    },
+    {
+      "identityPolicy": "fresh trusted-parent canonical inode and root/no022 metadata; pinned into child receipt",
+      "kind": "regular",
+      "optional": true,
+      "path": "/etc/ascend_install.info",
+      "resourceId": "runtime-metadata-7",
+      "rights": "read"
+    },
+    {
+      "identityPolicy": "fresh trusted-parent canonical inode and root/no022 metadata; pinned into child receipt",
+      "kind": "regular",
+      "optional": true,
+      "path": "/proc/cpuinfo",
+      "resourceId": "runtime-metadata-8",
+      "rights": "read"
+    },
+    {
+      "identityPolicy": "fresh trusted-parent canonical inode and root/no022 metadata; pinned into child receipt",
+      "kind": "regular",
+      "optional": true,
+      "path": "/proc/meminfo",
+      "resourceId": "runtime-metadata-9",
+      "rights": "read"
+    },
+    {
+      "identityPolicy": "fresh trusted-parent canonical inode and root/no022 metadata; pinned into child receipt",
+      "kind": "directory",
+      "optional": true,
+      "path": "/sys/devices/system/cpu",
+      "resourceId": "runtime-metadata-10",
+      "rights": "read"
+    },
+    {
+      "identityPolicy": "fresh trusted-parent canonical inode and root/no022 metadata; pinned into child receipt",
+      "kind": "directory",
+      "optional": true,
+      "path": "/sys/devices/system/node",
+      "resourceId": "runtime-metadata-11",
+      "rights": "read"
+    }
+  ],
+  "schema": "operator-studio.ll1-joint-fixed-resources/v1",
+  "sourceEvidence": {
+    "cpuResultBytes": 6487,
+    "cpuResultContentVerified": true,
+    "cpuResultSha256": "843e157e8100a9a85b6892b69ec82b28aac2389f4561878eca91f973df36aac4",
+    "elfInventoryBytes": 2736134,
+    "elfInventorySha256": "8c33973d10a460d25992e17c9eb3ece1ed0f4427bf4ece3ec95a50d0dbdebe98",
+    "elfRawBytesLocallyRead": false,
+    "elfSummarySource": "Exact parent-provided derived summary from cloud worker-verified raw JSON",
+    "resourceInventoryBytes": 7163,
+    "resourceInventorySha256": "10c61e4733c3e72f7ec9f0ca2f92ee605731c6085a7e4003024faeaf1f98ef79",
+    "setprivSource": "Original CPU r2 fixed tool path successfully executed; fresh UID0/mode/ancestor and ARM interpreter verification before effects"
+  }
+}

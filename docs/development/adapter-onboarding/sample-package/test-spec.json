@@ -1,0 +1,23 @@
+{
+  "schemaVersion": "operator-studio.test-spec/v1",
+  "generation": {
+    "owner": "sample-package",
+    "source": "authoritative-semantics",
+    "deterministic": true,
+    "seed": 20260826
+  },
+  "correctness": {
+    "requestedCases": 4,
+    "requiredCategories": ["minimal", "representative", "boundary", "ragged"],
+    "atol": 0.001,
+    "rtol": 0.001,
+    "requireNamedCases": true
+  },
+  "benchmark": {
+    "requiredProfiles": ["primary", "small", "boundary"],
+    "warmup": 5,
+    "repeats": 20,
+    "metrics": ["p50_us", "p95_us", "min_us", "max_us"],
+    "primaryProfile": "primary"
+  }
+}

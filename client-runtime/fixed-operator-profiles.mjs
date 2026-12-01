@@ -26,6 +26,7 @@ const profiles = [
       { id: 'P2', dtypes: ['float16', 'bfloat16'], B: 8, next_n: 2, H: 128, D: 128, block_size: 64, num_blocks: 4096, max_ctx: 8192, length_min: 4096, length_max: 8192 },
       { id: 'P3', dtypes: ['bfloat16'], B: 16, next_n: 1, H: 32, D: 128, block_size: 32, num_blocks: 4096, max_ctx: 4096, length_min: 1024, length_max: 4096 },
     ]),
+    correctnessPrefix: ['P1-bfloat16', 'P3-bfloat16'],
     benchmark: dtypeCases([
       { id: 'PB1', dtypes: ['bfloat16'], B: 32, next_n: 8, H: 128, D: 128, block_size: 64, num_blocks: 8192, max_ctx: 8192, length_min: 4096, length_max: 8192 },
       { id: 'PB2', dtypes: ['float16'], B: 32, next_n: 8, H: 128, D: 128, block_size: 64, num_blocks: 8192, max_ctx: 8192, length_min: 4096, length_max: 8192 },
@@ -44,6 +45,7 @@ const profiles = [
       { id: 'M2', dtypes: ['float16', 'bfloat16'], b: 16, s_q: 2, h_q: 64, d: 576, dv: 512, block_size: 64, num_blocks: 2048, length_min: 2048, length_max: 4096 },
       { id: 'M3', dtypes: ['bfloat16'], b: 4, s_q: 1, h_q: 128, d: 192, dv: 128, block_size: 16, num_blocks: 512, length_min: 256, length_max: 512 },
     ]),
+    correctnessPrefix: ['M3-bfloat16', 'M1-bfloat16'],
     benchmark: dtypeCases([
       { id: 'MB1', dtypes: ['bfloat16'], b: 128, s_q: 1, h_q: 128, d: 576, dv: 512, block_size: 64, num_blocks: 16384, length_min: 3072, length_max: 4096 },
       { id: 'MB2', dtypes: ['float16'], b: 128, s_q: 1, h_q: 128, d: 576, dv: 512, block_size: 64, num_blocks: 16384, length_min: 3072, length_max: 4096 },
@@ -62,6 +64,7 @@ const profiles = [
       { id: 'D2', dtypes: ['float16', 'bfloat16'], B: 8, Hq: 64, Hkv: 8, D: 128, page_size: 16, length_min: 2048, length_max: 4096 },
       { id: 'D3', dtypes: ['bfloat16'], B: 16, Hq: 32, Hkv: 1, D: 128, page_size: 64, length_min: 1024, length_max: 4096 },
     ]),
+    correctnessPrefix: ['D1-bfloat16', 'D3-bfloat16'],
     benchmark: dtypeCases([
       { id: 'DB1', dtypes: ['bfloat16'], B: 128, Hq: 32, Hkv: 8, D: 128, page_size: 16, length_min: 3072, length_max: 4096 },
       { id: 'DB2', dtypes: ['float16'], B: 128, Hq: 32, Hkv: 8, D: 128, page_size: 16, length_min: 3072, length_max: 4096 },
@@ -80,6 +83,7 @@ const profiles = [
       { id: 'F2', dtypes: ['float16', 'bfloat16'], B: 8, Q: 2, H: 64, ckv_dim: 512, kpe_dim: 64, page_size: 64, causal: true, length_min: 2048, length_max: 4096 },
       { id: 'F3', dtypes: ['bfloat16'], B: 16, Q: 1, H: 128, ckv_dim: 512, kpe_dim: 64, page_size: 16, causal: false, length_min: 1024, length_max: 4096 },
     ]),
+    correctnessPrefix: ['F1-bfloat16', 'F2-bfloat16'],
     benchmark: dtypeCases([
       { id: 'FMB1', dtypes: ['bfloat16'], B: 128, Q: 1, H: 128, ckv_dim: 512, kpe_dim: 64, page_size: 64, causal: false, length_min: 3072, length_max: 4096 },
       { id: 'FMB2', dtypes: ['float16'], B: 128, Q: 1, H: 128, ckv_dim: 512, kpe_dim: 64, page_size: 64, causal: false, length_min: 3072, length_max: 4096 },
@@ -147,6 +151,7 @@ const profiles = [
       { id: 'mqa_l2', dtypes: ['float32', 'float16', 'bfloat16'], B: 16, next_n: 1, H: 16, D: 512, block_size: 128, max_context_len: 4096, lengths: [4096, 4095, 3969, 3840, 3073, 3072, 2049, 2048, 1025, 1024, 513, 512, 257, 256, 129, 128] },
       { id: 'mqa_zero', dtypes: ['float32', 'float16', 'bfloat16'], B: 2, next_n: 2, H: 16, D: 128, block_size: 32, max_context_len: 32, lengths: [0, 1, 0, 32] },
     ]),
+    correctnessPrefix: ['mqa_s1-bfloat16', 'mqa_s2-bfloat16', 'mqa_zero-bfloat16'],
     benchmark: dtypeCases([
       { id: 'MQA Medium', dtypes: ['bfloat16'], B: 4, next_n: 2, H: 32, D: 576, block_size: 64, max_context_len: 2048, lengths: [2048, 2017, 1984, 1537, 1536, 1281, 1025, 1024] },
       { id: 'MQA Large', dtypes: ['bfloat16'], B: 8, next_n: 2, H: 64, D: 576, block_size: 64, max_context_len: 4096, lengths: [4096, 4095, 4033, 3968, 3841, 3584, 3329, 3072, 3001, 2816, 2561, 2560, 2305, 2240, 2049, 2048] },
@@ -217,6 +222,7 @@ const profiles = [
       { id: 'mla_l1', dtypes: ['float32', 'float16', 'bfloat16'], b: 4, s_q: 1, h_q: 64, dv: 512, d_rope: 64, block_size: 64, lengths: [4096, 3000, 129, 4095], causal: true },
       { id: 'mla_l2', dtypes: ['float32', 'float16', 'bfloat16'], b: 1, s_q: 1, h_q: 8, dv: 128, d_rope: 64, block_size: 64, lengths: [8192], causal: true },
     ]),
+    correctnessPrefix: ['mla_s2-bfloat16', 'mla_norope-bfloat16', 'mla_sq4-bfloat16'],
     benchmark: dtypeCases([
       { id: 'MLA Medium', dtypes: ['bfloat16'], b: 4, s_q: 1, h_q: 64, dv: 512, d_rope: 64, block_size: 64, lengths: [4096, 4096, 4096, 4096], causal: true },
       { id: 'MLA Large', dtypes: ['bfloat16'], b: 16, s_q: 1, h_q: 64, dv: 512, d_rope: 64, block_size: 64, lengths: Array(16).fill(16384), causal: true },
@@ -246,6 +252,33 @@ export const getFixedOperatorProfile = (id) => {
 
 export const isFixedOperatorMission = (mission = {}) => Boolean(mission.operatorProfile?.id && profiles.some((item) => item.id === mission.operatorProfile.id));
 
+// 快速必测前缀（P2）：`correctnessPrefix` 是**冻结的重排**，不是筛选。
+//
+// 前缀里的 case 先跑，其余 case 仍按 Profile 声明的顺序全部跑完；通过路径不会因此少跑
+// 任何 case，覆盖完整性也不因此放松。它唯一的收益是缩短**失败**的到达时间：一个在常见
+// 缺陷分支上错误的候选，不必先跑完昂贵的 shape 才被拒。
+//
+// 挑选标准是「单位成本最先暴露缺陷」，不是「有代表性」：
+// 1. 取成本最低的若干个**不同 group**——不同 shape / 语义分支，而不是同一 shape 的多个
+//    dtype（同一分支的第二个 dtype 提供的新信息远少于另一个分支）；
+// 2. 优先取该 group 最不宽容的 dtype（bfloat16 < float16 < float32）：精度/累积回归在
+//    这些 dtype 上最先现形，而逻辑或索引错误在任何 dtype 上都同样明显；
+// 3. 语义分支优先于尺寸：`mqa_zero`（零长/越界位置必须精确为零）、`mla_norope`
+//    （d_rope=0，RoPE 整条路径消失）、`mla_sq4`（s_q>1 的掩码规则）都是不可替代的分支，
+//    比再取一个大一号的常规 shape 更值钱。
+//
+// 名字必须能在本 Profile 的 `correctness` 里找到：拼错的名字在运行期会变成
+// OPERATOR_PREFIX_CASE_MISSING，所以在声明处就 fail-closed（见 declaredPrefix）。
+const declaredPrefix = (profile) => {
+  const declared = profile.correctnessPrefix || [];
+  const names = new Set(profile.correctness.map((item) => item.id));
+  const unknown = declared.filter((name) => !names.has(name));
+  if (unknown.length) throw new Error(`profile ${profile.id} declares a correctness prefix case that is not a fixed correctness case: ${unknown.join(', ')}`);
+  if (new Set(declared).size !== declared.length) throw new Error(`profile ${profile.id} declares a repeated correctness prefix case: ${declared.join(', ')}`);
+  if (declared.length >= profile.correctness.length) throw new Error(`profile ${profile.id} declares a correctness prefix that is not a prefix: ${declared.length}/${profile.correctness.length}`);
+  return [...declared];
+};
+
 export const fixedOperatorTestMatrix = (profileOrId, hardwareName = 'C550') => {
   const profile = typeof profileOrId === 'string' ? getFixedOperatorProfile(profileOrId) : profileOrId;
   const environment = String(hardwareName || 'C550').trim() || 'C550';
@@ -260,7 +293,7 @@ export const fixedOperatorTestMatrix = (profileOrId, hardwareName = 'C550') => {
     testSpec: {
       schemaVersion: 'operator-studio.test-spec/v1',
       generation: { owner: 'fixed-operator-profile', source: profile.id, deterministic: true, seed: 20260827 },
-      correctness: { requestedCases: profile.correctness.length, requiredCategories: ['fixed-profile'], atol: 1e-2, rtol: 1e-2, requireNamedCases: true, dtypeTolerance: { float32: { atol: 1e-4, rtol: 1e-4 }, float16: { atol: 1e-3, rtol: 1e-3 }, bfloat16: { atol: 1e-2, rtol: 1e-2 } }, requireCosDiffBelow: 1e-5 },
+      correctness: { requestedCases: profile.correctness.length, requiredCategories: ['fixed-profile'], atol: 1e-2, rtol: 1e-2, requireNamedCases: true, prefix: declaredPrefix(profile), dtypeTolerance: { float32: { atol: 1e-4, rtol: 1e-4 }, float16: { atol: 1e-3, rtol: 1e-3 }, bfloat16: { atol: 1e-2, rtol: 1e-2 } }, requireCosDiffBelow: 1e-5 },
       benchmark: { requiredProfiles: profile.benchmark.map((item) => item.group), primaryProfile: profile.benchmark[0].group, warmup, repeats, metrics: ['p50_us', 'reference_p50_us', 'speedup'] },
     },
     profileId: profile.id,

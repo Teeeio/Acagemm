@@ -54,3 +54,18 @@ const snapshot = await repository.read();
 ## Change Checklist / Known Limitations
 
 变更文件布局、事务返回值或错误码必须更新本契约、服务与测试。仅支持单进程，不能与其他进程共享写入；注入根应由可信宿主拥有。检查不能消除敌对外部进程的 TOCTOU、路径别名或系统崩溃风险；文件 fsync 后 rename，但不保证目录元数据断电持久性。不提供自动压缩/备份/跨文件事务；清理失败可能遗留不参与读取的 tmp 文件。
+
+## Unified knowledge compatibility (P1, 2026-10-20)
+
+The existing schema-1 file and append-only transaction also carry optional
+guidance knowledgeMetadata and the annotation kind. No repository implementation,
+storage location, revision rule or lock changes. Contract validation checks
+historical canonical structure and immutable identities, not current ACL.
+A referenced record later becoming private or inactive therefore does not
+make old storage corrupt. Application/domain write and read entry points enforce
+current authorization; the adapter never invents a sharing authorization.
+No migration/backfill, separate feedback file or duplicate experiment counter.
+
+See the Unified knowledge P1 section of [experience-contract.md](experience-contract.md)
+for fixed metadata, provenance, typed applicability, annotation bindings,
+idempotency and the trusted material-review function boundary.

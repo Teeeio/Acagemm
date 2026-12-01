@@ -1,29 +1,150 @@
 import { reconcileResourceRelease } from './cancellation-contract.mjs';
+import { enqueueTraceRecord } from './iteration-trace.mjs';
+import { testTimings } from './generation-origin.mjs';
 import { addAuditEvent, appendRuntimeEvent } from './runtime-events.mjs';
 import { isManagedWorkspaceRuntimeMode } from './agent-runtime/capabilities.mjs';
 import { createBaselineRequirementState, createBaselineResolutionState, createBaselineSourcePolicy, createDecisionReviewState, normalizeBaselineKind } from './evidence-state.mjs';
 import { buildBaselineEvidence, evaluateAcceptGate } from './accept-gate.mjs';
 import { classifyEvidenceDecision } from './knowledge-state.mjs';
 import { safeMissionId } from './state-identifiers.mjs';
+import { assertPendingTestReceipt } from './pending-test-contract.mjs';
+import { canonicalJson, contentDigest } from './execution-package-contract.mjs';
+
+const canonicalSnapshot = value => Array.isArray(value) ? value.map(canonicalSnapshot)
+  : value && typeof value === 'object' ? Object.fromEntries(Object.keys(value).sort().map(key => [key, canonicalSnapshot(value[key])])) : value;
+export const matchesOperatorTestSnapshot = (fingerprint, snapshot) => {
+  const serialized = JSON.stringify(canonicalSnapshot(snapshot));
+  return fingerprint === contentDigest(serialized) || fingerprint === serialized;
+};
+import { isDevelopmentAcceleratorCoreEvidence } from './evidence-decision.mjs';
+
+export const isUnobservedTestFailure = (failure = {}) => {
+  const error = failure.error || failure;
+  return error?.source === 'local-accelerator-execution' && error.category === 'unobserved' && error.infrastructureVerified === false;
+};
 
 export const isInfrastructureTestFailure = (failure = {}) => {
   const error = failure.error || failure;
+  // The local adapter replaces every raw dedicated-runner failure. Its owned
+  // classification bypasses every legacy code/role/text heuristic below.
+  if (error.source === 'local-accelerator-execution') return error.category === 'environment' && error.infrastructureVerified === true;
+  if (error.infrastructureVerified === false) return false;
   if (error.role === 'oracle' || ['infrastructure', 'environment', 'transport'].includes(error.category)) return true;
   const code = String(error?.code || failure.code || '').toUpperCase();
+  if (code === 'OPERATOR_REFERENCE_CACHE_FAILURE' && error.role === 'backend') return true;
+  // 队列等待阶段的 deadline 不是对候选的判断：任务从未提交到后端，没有跑过任何东西，
+  // 也就没有任何关于候选的观测。把它当作候选失败会一边把「排队等太久」记成代码错误、
+  // 消耗一次修复预算，一边让模型去改一个根本没执行过的实现。
+  // 执行阶段的 deadline（phase 是 execution）**故意不在此列**：那时任务确实跑了并且超出了
+  // 允许时间，是关于候选的真实观测，只是不该被叙述成 correctness 未通过。
+  if (code.includes('DEADLINE') && String(error?.phase || '').toLowerCase().includes('waiting')) return true;
+  if (['REMOTE_UNREACHABLE', 'REMOTE_TIMEOUT', 'ECONNRESET', 'ECONNREFUSED', 'ETIMEDOUT', 'EAI_AGAIN', 'ENOTFOUND'].includes(code)) return true;
+  // Runner provenance is stronger than arbitrary compiler/candidate text.
+  // PyTorch headers such as HermeticPyObjectTLS.h are thread-local storage,
+  // not network failures; a candidate exception stays eligible for repair.
+  if (error.role === 'candidate') return false;
   const message = [
     error?.message,
     failure.message,
     failure.summary,
     ...(Array.isArray(failure.logs) ? failure.logs.map((log) => log?.message || log?.detail || '') : []),
   ].filter(Boolean).join(' ').toLowerCase();
-  if (['REMOTE_UNREACHABLE', 'REMOTE_TIMEOUT', 'ECONNRESET', 'ECONNREFUSED', 'ETIMEDOUT', 'EAI_AGAIN', 'ENOTFOUND'].includes(code)) return true;
-  return /remote api unreachable|tls|ssl|socket disconnected|connection refused|connection reset|network timed? ?out|connect timed? ?out|econnreset|econnrefused|etimedout|eai_again|enotfound/.test(message);
+  return /remote api unreachable|\b(?:tls|ssl)\b|socket disconnected|connection refused|connection reset|network timed? ?out|connect timed? ?out|econnreset|econnrefused|etimedout|eai_again|enotfound/.test(message);
+};
+
+// Minimal attempt brief (IMPLEMENTATION_MAP §4bis, P2): why this attempt ended and
+// what the next one should do about it.
+//
+// It is a projection, not a new source of truth: `stage` is the runner's own
+// `failure.phase` verbatim, `coverage` is the runner's own manifest, and
+// `nextAction` is routed by the same `isInfrastructureTestFailure` predicate that
+// decides whether the candidate survives — so the brief cannot disagree with the
+// branch that acts on it. Nothing here is inferred from a model's narration, and a
+// record that predates coverage reports `coverage: null` rather than a fabricated
+// one. The vocabulary (`nextAction` values, schema id) lives in the leaf module
+// `experiment-brief.mjs`, which admission also reads; re-exported here so the two
+// ends cannot drift.
+import { EXPERIMENT_BRIEF_SCHEMA_VERSION, NEXT_ACTION_FIX_FAILED_CASE, NEXT_ACTION_RETEST_SAME_CANDIDATE } from './experiment-brief.mjs';
+export { EXPERIMENT_BRIEF_SCHEMA_VERSION, NEXT_ACTION_FIX_FAILED_CASE, NEXT_ACTION_RETEST_SAME_CANDIDATE };
+
+const briefText = (value) => (typeof value === 'string' && value.trim() ? value.trim() : null);
+
+// `suspectedCause` is a kind plus the evidence it was read from, never a claim. A
+// candidate-side throw is the only case where the observation points at the
+// candidate's own code; an oracle-side failure points at the frozen contract, and
+// everything else stays 'unknown' until someone looks.
+// The frozen runner puts the case identity inside the typed error's `details`
+// (`{case, caseIndex, category}`), not at the top level; read both spellings so this
+// works for the runner's terminal record and for the client-side transport errors.
+const briefDetails = (error) => (error?.details && typeof error.details === 'object' && !Array.isArray(error.details) ? error.details : {});
+// `infraFailure` is passed in rather than recomputed, so the cause and the nextAction
+// can never disagree about whether this attempt produced an observation.
+const suspectedCause = (error, infraFailure) => {
+  const code = briefText(error?.code);
+  const role = briefText(error?.role);
+  if (role === 'oracle') return { kind: 'oracle_contract', basis: code };
+  if (infraFailure) return { kind: 'environment', basis: code };
+  if (role === 'candidate') return { kind: 'candidate_implementation', basis: [code, briefText(briefDetails(error).case)].filter(Boolean).join(' @ ') || null };
+  return { kind: 'unknown', basis: code };
+};
+
+export const createExperimentBrief = ({ result = null, error = null } = {}) => {
+  const failure = result?.error || error || null;
+  const correctness = result?.correctness || null;
+  const coverage = correctness?.coverage ?? null;
+  const infraFailure = isInfrastructureTestFailure({ error: failure, result });
+  const unobserved = isUnobservedTestFailure({ error: failure });
+  return {
+    schemaVersion: EXPERIMENT_BRIEF_SCHEMA_VERSION,
+    // The runner reports the phase it failed in. An attempt that never reached the
+    // runner (transport failure, pre-submission rejection) has no phase to report and
+    // says so, rather than borrowing the phase it would have reached.
+    stage: briefText(failure?.phase) || briefText(correctness?.status) || 'not_run',
+    failedCase: unobserved ? null : briefText(correctness?.failedCaseName) ?? briefText(failure?.failedCaseName) ?? briefText(briefDetails(failure).case),
+    suspectedCause: suspectedCause(failure, infraFailure),
+    nextAction: infraFailure || unobserved ? NEXT_ACTION_RETEST_SAME_CANDIDATE : NEXT_ACTION_FIX_FAILED_CASE,
+    coverage: !unobserved && coverage ? structuredClone(coverage) : null,
+  };
 };
 
 // 后端/来源名不是硬件目标。真实执行目标只能来自驱动探测结果，绝不从 backend
 // 字符串、设备型号或当前宿主环境反推；纯字符串无法证明执行真的探测过目标。
-const BACKEND_TARGET_NAMES = new Set(['local-shared-gpu', 'local-c500', 'local-c550']);
+const BACKEND_TARGET_NAMES = new Set(['local-shared-gpu', 'local-c500', 'local-c550', 'local-metax-c500', 'local-ascend910b']);
 export const isBackendTargetName = (value) => typeof value === 'string' && BACKEND_TARGET_NAMES.has(value.trim().toLowerCase());
+
+// Pure identity check for the API value actually reported by the protected probe.
+// A namespaced label is not a physical ISA, alias or capability assertion.
+export function metaxArchitectureMatchesProbe(environment, evidence) {
+  const evidenceSupplied = arguments.length > 1;
+  const record = value => {
+    if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
+    const prototype = Object.getPrototypeOf(value);
+    return prototype === Object.prototype || prototype === null;
+  };
+  if (!record(environment) || (evidenceSupplied && !record(evidence))) return false;
+  const probe = record(environment.targetProbe) ? environment.targetProbe : null;
+  const probeHas = key => probe !== null && Object.hasOwn(probe, key);
+  const evidenceHas = evidenceSupplied && Object.hasOwn(evidence, 'architecture');
+  if (!probeHas('architecture') && !probeHas('architectureObservation')
+    && !Object.hasOwn(environment, 'architecture') && !evidenceHas) return true;
+  if (!probe || probe.vendor !== 'metax' || !Number.isSafeInteger(probe.deviceIndex) || probe.deviceIndex < 0
+    || !probeHas('architecture') || !probeHas('architectureObservation')
+    || !Object.hasOwn(environment, 'architecture') || (evidenceSupplied && !evidenceHas)) return false;
+  const observation = probe.architectureObservation;
+  const keys = ['schemaVersion', 'source', 'deviceIndex', 'field', 'value'];
+  if (!record(observation) || Reflect.ownKeys(observation).length !== keys.length
+    || !keys.every(key => Object.hasOwn(observation, key))
+    || observation.schemaVersion !== 'operator-studio.metax-reported-architecture/v1'
+    || observation.source !== 'torch.cuda.get_device_properties'
+    || observation.deviceIndex !== probe.deviceIndex
+    || !['mxArchName', 'gcnArchName'].includes(observation.field)
+    || typeof observation.value !== 'string') return false;
+  const token = /^[A-Za-z][A-Za-z0-9._-]*$/u.exec(observation.value);
+  if (!token || token[0] !== observation.value) return false;
+  const label = `metax-reported-${observation.field.toLowerCase()}-${observation.value.toLowerCase()}`;
+  return label.length <= 64 && probe.architecture === label && environment.architecture === label
+    && (!evidenceSupplied || evidence.architecture === label);
+}
 
 const normalizeTargetValues = (value) => {
   const items = Array.isArray(value) ? value : value == null ? [] : [value];
@@ -45,6 +166,12 @@ const normalizeTargetValues = (value) => {
 // CPU 的 terminal completed 结果（hardware=cpu 且 executionMode=cpu）可独立保留，不要求 GPU 探测。
 export const extractEnvironmentTarget = (environment, { status } = {}) => {
   if (!environment || typeof environment !== 'object' || Array.isArray(environment)) return null;
+  const developmentNamespace = [environment.source, environment.service].some(value =>
+    ['metax-c500', 'local-metax-c500', 'python-metax-c500', 'local-ascend910b', 'ascend910b-adapter'].includes(typeof value === 'string' ? value.trim().toLowerCase() : ''));
+  if (developmentNamespace && !isDevelopmentAcceleratorCoreEvidence(environment)) return null;
+  const metaxNamespace = [environment.source, environment.service].some(value =>
+    ['metax-c500', 'local-metax-c500', 'python-metax-c500'].includes(typeof value === 'string' ? value.trim().toLowerCase() : ''));
+  if (metaxNamespace && !metaxArchitectureMatchesProbe(environment)) return null;
   const probe = environment.targetProbe && typeof environment.targetProbe === 'object' && !Array.isArray(environment.targetProbe) ? environment.targetProbe : {};
   const hardware = normalizeTargetValues(environment.hardware).filter((item) => !isBackendTargetName(item));
   if (!hardware.length) return null;
@@ -52,7 +179,8 @@ export const extractEnvironmentTarget = (environment, { status } = {}) => {
   const executionMode = typeof environment.executionMode === 'string' ? environment.executionMode.trim().toLowerCase() : null;
   const targetText = (value) => typeof value === 'string' && value.trim() ? value.trim() : null;
   const device = targetText(environment.device) || targetText(probe.deviceName);
-  const driverVersion = targetText(environment.driverVersion) || targetText(probe.driverVersion);
+  const driverVersion = targetText(environment.driverVersion) || targetText(probe.driverVersion)
+    || (isDevelopmentAcceleratorCoreEvidence(environment) ? targetText(probe.versions?.driver) : null);
   const probed = Boolean(device && driverVersion);
   const cpuDeclared = status === 'completed' && executionMode === 'cpu' && hardware.length === 1 && hardware[0] === 'cpu';
   if (!probed && !cpuDeclared) return null;
@@ -113,11 +241,63 @@ const projectResolvedTarget = (state, snapshot) => {
 };
 
 export function applyOperatorTestSnapshot(state, snapshot) {
+  return projectOperatorTestSnapshot(state, snapshot);
+}
+
+// Explicit settlement reuses the ordinary Gate and failure classification. The
+// application supplies a read-only workspace verification, never client input.
+export function settlePendingTestSnapshot(state, snapshot, workspaceBinding) {
+  const pending = assertPendingTestReceipt(state, snapshot);
+  if (state.benchmark.pendingSettlement?.manifestDigest === pending.manifestDigest) return state;
+  if (state.benchmark.purpose !== 'candidate' || !['completed', 'failed', 'cancelled'].includes(snapshot.status)
+    || snapshot.resourceRelease?.confirmed !== true
+    || !matchesOperatorTestSnapshot(state.benchmark.snapshotFingerprint, snapshot)
+    || workspaceBinding?.missionId !== pending.missionId || workspaceBinding?.manifestDigest !== pending.manifestDigest
+    || workspaceBinding?.candidateId !== pending.candidateId || workspaceBinding?.patchDigest !== pending.patchDigest
+    || state.appliedCandidateId !== pending.candidateId || state.agent?.runId !== pending.sourceRunId) {
+    throw Object.assign(new Error('测试尚未结束、资源尚未释放或工作区身份不一致。'), { code: 'PENDING_TEST_SETTLEMENT_INVALID', status: 409 });
+  }
+  return projectOperatorTestSnapshot(state, snapshot, workspaceBinding);
+}
+
+function projectOperatorTestSnapshot(state, snapshot, pendingSettlement = null) {
   if (!snapshot || snapshot.taskId !== state.benchmark?.testTaskId) return state;
+  if (snapshot.payload?.purpose === 'analysis' || snapshot.purpose === 'analysis' || snapshot.result?.analysisOnly === true) return state;
+  if (state.benchmark.pendingManifestDigest) {
+    assertPendingTestReceipt(state, snapshot);
+    if (state.benchmark.pendingSettlement) return state;
+  }
+  const pendingBinding = state.benchmark.pendingManifestDigest ? {
+    manifestDigest: state.benchmark.pendingManifestDigest, purpose: state.benchmark.purpose,
+    runId: state.benchmark.runId, taskId: state.benchmark.testTaskId,
+  } : null;
   // A test result is not proof that an independently owned Agent has exited.
-  const preservedAgent = state.agent?.resourceRelease?.confirmed === false || state.agent?.status === 'cancel_requested'
+  const preservedAgent = (pendingBinding && !pendingSettlement) || state.agent?.resourceRelease?.confirmed === false || state.agent?.status === 'cancel_requested'
     ? structuredClone(state.agent) : null;
+  let projectedTestRunId = null;
   const finish = () => {
+    if (pendingBinding && projectedTestRunId
+      && state.iterationStats?.pendingTest?.manifestDigest === pendingBinding.manifestDigest
+      && snapshot.resourceRelease?.confirmed !== false
+      && ['completed', 'failed', 'cancelled'].includes(snapshot.status)) {
+      const baseline = pendingBinding.purpose === 'baseline';
+      const status = snapshot.status !== 'completed' ? snapshot.status
+        : baseline ? (state.baseline?.status === 'complete' && state.baseline?.evidence?.runId === pendingBinding.runId ? 'baseline_complete' : 'failed')
+          : 'results_ready';
+      state.iterationStats.pendingTest = { ...state.iterationStats.pendingTest, status,
+        completedAt: snapshot.completedAt || null,
+        error: structuredClone(snapshot.error || (baseline && status === 'failed' ? state.baseline?.error : null) || null) };
+      state.missionPaused = true;
+    }
+    if (pendingSettlement) {
+      state.benchmark.pendingSettlement = structuredClone(pendingSettlement);
+      delete state.benchmark.decisionDeferred;
+      state.iterationStats.pendingTest = { ...state.iterationStats.pendingTest, status: 'settled',
+        settledAt: pendingSettlement.verifiedAt };
+    }
+    if (projectedTestRunId && state.benchmark?.runId === projectedTestRunId) {
+      enqueueTraceRecord(state, 'test', projectedTestRunId, { ...state.benchmark, stageTimings: testTimings(state.benchmark) });
+    }
     if (preservedAgent) state.agent = preservedAgent;
     return state;
   };
@@ -134,16 +314,14 @@ export function applyOperatorTestSnapshot(state, snapshot) {
       },
     };
   }
-  const previousStatus = state.benchmark.status;
+  const previousStatus = pendingSettlement ? 'deferred' : state.benchmark.status;
   // 同一终态快照的重复投影必须完全无副作用：重复 tick / JSON 恢复不得新增
   // events、时间戳、候选处置或资产版本。
-  const canonicalSnapshot = (value) => Array.isArray(value) ? value.map(canonicalSnapshot)
-    : value && typeof value === 'object'
-      ? Object.fromEntries(Object.keys(value).sort().map((key) => [key, canonicalSnapshot(value[key])])) : value;
-  const snapshotFingerprint = JSON.stringify(canonicalSnapshot(snapshot));
+  const serializedSnapshot = JSON.stringify(canonicalSnapshot(snapshot));
+  const snapshotFingerprint = contentDigest(serializedSnapshot);
   const terminalReplay = ['complete', 'failed', 'cancelled'].includes(previousStatus)
     && ['completed', 'failed', 'cancelled'].includes(snapshot.status)
-    && state.benchmark.snapshotFingerprint === snapshotFingerprint;
+    && (state.benchmark.snapshotFingerprint === snapshotFingerprint || state.benchmark.snapshotFingerprint === serializedSnapshot);
   if (terminalReplay) return finish();
   const nextStatus = snapshot.resourceRelease?.confirmed === false ? 'running' : snapshot.status === 'completed' ? 'complete' : snapshot.status === 'failed' ? 'failed' : snapshot.status === 'cancelled' ? 'cancelled' : 'running';
   // 后端任务身份只来自快照显式携带的 remoteTaskId；队列 testTaskId 不是它的替代，
@@ -166,6 +344,9 @@ export function applyOperatorTestSnapshot(state, snapshot) {
       ? snapshot.remoteTaskId
       : (sameRequest ? (state.benchmark?.remoteTaskId ?? null) : null),
     logs: Array.isArray(snapshot.logs) ? structuredClone(snapshot.logs) : [],
+    submittedAt: snapshot.submittedAt || (sameRequest ? state.benchmark.submittedAt || null : null),
+    submissionStartedAt: snapshot.submissionStartedAt || (sameRequest ? state.benchmark.submissionStartedAt || null : null),
+    executionStartedAt: snapshot.executionStartedAt || (sameRequest ? state.benchmark.executionStartedAt || null : null),
     completedAt: snapshot.completedAt || null,
     durationMs: Number(snapshot.durationMs || state.benchmark.durationMs || 0),
     result: snapshot.result ? structuredClone(snapshot.result) : state.benchmark.result || null,
@@ -194,6 +375,24 @@ export function applyOperatorTestSnapshot(state, snapshot) {
       build: structuredClone(snapshot.payload.build || {}),
       adapter: structuredClone(snapshot.payload.adapter),
     };
+  }
+  // Preserve complete receipt bindings before Baseline settlement clears the slot.
+  projectedTestRunId = state.benchmark.runId;
+  if (state.benchmark.purpose === 'baseline') enqueueTraceRecord(state, 'test', projectedTestRunId, {
+    ...state.benchmark, stageTimings: testTimings(state.benchmark),
+  });
+  if (pendingBinding && pendingBinding.purpose === 'candidate' && !pendingSettlement) {
+    // Frozen test bytes need not match the mutable workspace now. Preserve the
+    // receipt, but no Gate/current-best/adoption decision may use that workspace
+    // until explicit feedback settlement verifies its identity.
+    state.benchmark.decisionDeferred = { reason: 'frozen_candidate_requires_workspace_binding',
+      manifestDigest: pendingBinding.manifestDigest };
+    state.missionPaused = true;
+    if (['complete', 'failed', 'cancelled'].includes(nextStatus) && previousStatus !== nextStatus) {
+      appendRuntimeEvent(state, 'pending_candidate.test_finished', { ...pendingBinding,
+        status: nextStatus, error: snapshot.error || null }, { kind: 'operator-test-queue', mode: 'client' });
+    }
+    return finish();
   }
   if (nextStatus === 'cancelled') {
     state.agent = {
@@ -225,7 +424,21 @@ export function applyOperatorTestSnapshot(state, snapshot) {
       const candidateId = state.appliedCandidateId || state.benchmark?.candidate?.id || null;
       const failedSummary = snapshot.error?.message || snapshot.result?.summary || '执行失败';
       const infraFailure = isInfrastructureTestFailure(snapshot);
-      if (isManagedWorkspaceRuntimeMode(state.agent?.runtimeKind) && state.benchmark?.purpose === 'candidate' && !infraFailure) {
+      const targetFailure = infraFailure && snapshot.error?.infrastructureVerified === true
+        && ['local-accelerator-execution', 'accelerator-environment-resolver'].includes(snapshot.error?.source);
+      const unobserved = isUnobservedTestFailure(snapshot);
+      if (targetFailure || unobserved) {
+        state.missionPaused = true;
+        const mission = state.missions?.find(item => item.id === state.activeMissionId);
+        if (mission) mission.missionPaused = true;
+        state.iterationStats = { ...(state.iterationStats || {}), loopStatus: 'blocked', loopStatusReason: targetFailure ? 'target_not_ready' : 'test_observation_unavailable' };
+      }
+      // Recorded on both branches: an infrastructure failure must not be remembered as
+      // a candidate failure, but it still has to say why this attempt produced no
+      // observation and that the next one is a retest of the same artifact.
+      const brief = createExperimentBrief({ result: snapshot.result || null, error: snapshot.error || null });
+      state.benchmark = { ...(state.benchmark || {}), experimentBrief: brief };
+      if (isManagedWorkspaceRuntimeMode(state.agent?.runtimeKind) && state.benchmark?.purpose === 'candidate' && !infraFailure && !unobserved) {
         state.stage = 'diagnosis';
         state.decisionReview = {
           ...(state.decisionReview || createDecisionReviewState('resolved')),
@@ -243,6 +456,7 @@ export function applyOperatorTestSnapshot(state, snapshot) {
           failure: { code: snapshot.error?.code || 'OPERATOR_TEST_FAILED', message: failedSummary },
           decisionReason: failedSummary,
           extractedExperience: { status: 'extracted', summary: failedSummary },
+          experimentBrief: brief,
           createdAt: snapshot.completedAt || new Date().toISOString(),
         }, ...(state.failureRecords || [])].slice(0, 20);
         state.candidateEvaluations = (state.candidateEvaluations || []).map((candidate) => candidate.id === candidateId
@@ -258,12 +472,12 @@ export function applyOperatorTestSnapshot(state, snapshot) {
         state.agent = {
           ...state.agent,
           status: 'awaiting_action',
-          phase: infraFailure ? '远端测试基础设施待恢复' : '异构验证待重试',
-          currentAction: { id: 'action.validation-matrix', type: 'test.plan', title: '重新提交测试矩阵', reason: infraFailure ? '远端 API / runner 基础设施暂不可达，候选未被判定失败，恢复后可重试同一候选。' : '本次测试提交/执行失败，候选仍保留在隔离工作区，可重试。', expectedOutput: 'Correctness · Benchmark · Tracer · Profiler', risk: infraFailure ? 'low' : 'medium', approvalRequired: false },
+          phase: targetFailure ? '目标设备初始化未通过，保留候选' : unobserved ? '候选正确性未观测，保留候选' : infraFailure ? '远端测试基础设施待恢复' : '异构验证待重试',
+          currentAction: { id: 'action.validation-matrix', type: 'test.plan', title: targetFailure ? '环境修复后重试当前候选' : unobserved ? '检查诊断后显式重试当前候选' : '重新提交测试矩阵', reason: targetFailure || unobserved ? `${snapshot.error.message} · ${snapshot.error.details?.nextAction || '检查受控设备环境后显式重试；保留候选和原预算。'}` : infraFailure ? '远端 API / runner 基础设施暂不可达，候选未被判定失败，恢复后可重试同一候选。' : '本次测试提交/执行失败，候选仍保留在隔离工作区，可重试。', expectedOutput: 'Correctness · Benchmark · Tracer · Profiler', risk: infraFailure || unobserved ? 'low' : 'medium', approvalRequired: false },
         };
       }
-      addAuditEvent(state, infraFailure ? '远端测试基础设施不可达' : '算子测试失败', `Queue ${snapshot.taskId} · ${snapshot.error?.message || '执行失败'}`, infraFailure ? 'warning' : 'error', infraFailure ? 'RefreshCw' : 'XCircle');
-      appendRuntimeEvent(state, infraFailure ? 'operator_test.infra_failed' : 'operator_test.failed', { taskId: snapshot.taskId, runId: state.benchmark.runId, error: snapshot.error?.message || null, errorCode: snapshot.error?.code || null }, { kind: 'operator-test-queue', mode: 'client' });
+      addAuditEvent(state, targetFailure ? '目标设备环境未就绪' : unobserved ? '候选正确性未观测' : infraFailure ? '远端测试基础设施不可达' : '算子测试失败', `Queue ${snapshot.taskId} · ${snapshot.error?.message || '执行失败'}`, infraFailure || unobserved ? 'warning' : 'error', infraFailure || unobserved ? 'RefreshCw' : 'XCircle');
+      appendRuntimeEvent(state, unobserved ? 'operator_test.unobserved' : infraFailure ? 'operator_test.infra_failed' : 'operator_test.failed', { taskId: snapshot.taskId, runId: state.benchmark.runId, error: snapshot.error?.message || null, errorCode: snapshot.error?.code || null }, { kind: 'operator-test-queue', mode: 'client' });
     }
     return finish();
   }
@@ -275,6 +489,58 @@ export function applyOperatorTestSnapshot(state, snapshot) {
     const baselineKind = normalizeBaselineKind(evidence.kind);
     const baselineLabel = baselineKind === 'naive_v0' ? 'naive v0 baseline' : 'PyTorch reference baseline';
     const previousKind = normalizeBaselineKind(state.baseline?.kind);
+    // An unsettled baseline measurement is not a baseline. Every later candidate is
+    // judged as an improvement over this number, so recording one the runner itself
+    // reported as unrepeatable would anchor the whole Mission to a coin flip.
+    // Retain the completed task separately from whether it qualified a baseline.
+    if (evidence.settled === false || evidence.comparisonUsable === false) {
+      const incomparable = evidence.settled !== false;
+      const unsettledReason = incomparable ? 'baseline 的正式比较证明不可用；保留原始读数，不建立比较基准。' : `baseline 主测量读数未稳定：取满 ${evidence.settlements ?? '?'} 次连续结算仍未达成一致。`;
+      state.baseline = {
+        ...(state.baseline || createBaselineRequirementState()),
+        kind: baselineKind,
+        status: 'failed',
+        error: { code: incomparable ? 'BASELINE_COMPARISON_UNUSABLE' : 'BASELINE_MEASUREMENT_UNSETTLED', message: `${unsettledReason}该数值不能作为比较基准，请重新测量。` },
+        failedAt: evidence.completedAt || new Date().toISOString(),
+      };
+      const unsettledRun = structuredClone(state.benchmark);
+      state.stage = state.patchApplied ? 'validation' : 'candidate';
+      // A directed candidate owns this terminal receipt until the existing
+      // feedback command verifies and settles its original released task.
+      // Standalone/manual measurements retain the actionable re-measure UI.
+      state.benchmark = state.agentDirectedEvidence ? unsettledRun : {
+        status: 'idle', progress: 0, runId: null, startedAt: null, completedAt: null,
+        durationMs: unsettledRun.durationMs || 0,
+        logs: [{ sequence: 1, progress: 100, message: `${unsettledReason}该次测量未作为 ${baselineLabel}。` }],
+        matrix: structuredClone(unsettledRun.matrix || state.testMatrix || {}),
+        purpose: null, baselineKind: null, candidate: null, testTaskId: null, result: null,
+        source: unsettledRun.source || null, lastServiceError: null,
+      };
+      // A completed task does not make an unusable baseline valid. Manual work
+      // can re-submit the same matrix; directed work settles blocked/null and
+      // pauses its owner rather than silently submitting another measurement.
+      state.decisionReview = {
+        ...(state.decisionReview || createDecisionReviewState('resolved')),
+        status: 'resolved', recommendation: 'baseline', requiresApproval: false,
+        resolution: { outcome: incomparable ? 'baseline_incomparable' : 'baseline_unsettled', source: 'baseline_gate', note: `${unsettledReason}需要重新测量后才能建立 ${baselineLabel}。`, resolvedAt: evidence.completedAt },
+      };
+      state.agent = {
+        ...state.agent,
+        status: 'awaiting_action',
+        phase: incomparable ? 'Baseline 比较不可用，待重新测量' : 'Baseline 读数未稳定，待重新测量',
+        runId: state.agent?.runId || null,
+        runtimeKind: state.agent?.runId && (state.candidateEvaluations || []).some(candidate => candidate.sourceRunId === state.agent.runId)
+          ? state.agent.runtimeKind || null : null,
+        result: null,
+        currentAction: { id: 'action.validation-matrix', type: 'test.plan', title: '重新测量 baseline', reason: unsettledReason, expectedOutput: 'Baseline Benchmark（同 runner · 同输入 shape）', risk: 'low', approvalRequired: false },
+      };
+      addAuditEvent(state, incomparable ? 'Baseline 比较不可用' : 'Baseline 读数未稳定', `${evidence.environment} ${evidence.value}${evidence.unit} · 未作为基准`, 'warning', 'Activity');
+      appendRuntimeEvent(state, incomparable ? 'baseline.comparison_unusable' : 'baseline.measurement_unsettled', {
+        taskId: snapshot.taskId, runId: unsettledRun.runId,
+        value: evidence.value, unit: evidence.unit, settlements: evidence.settlements ?? null,
+      }, { kind: 'operator-test-service', mode: snapshot.result?.environment?.liveHardware ? 'live' : 'mock' });
+      return finish();
+    }
     state.baseline = {
       ...(state.baseline || createBaselineRequirementState()),
       sourcePolicy: createBaselineSourcePolicy(baselineKind, previousKind === baselineKind ? state.baseline?.sourcePolicy : undefined),
@@ -335,7 +601,8 @@ export function applyOperatorTestSnapshot(state, snapshot) {
       status: 'awaiting_action',
       phase: 'Baseline 已建立',
       runId: state.agent?.runId || null,
-      runtimeKind: null,
+      runtimeKind: state.agent?.runId && (state.candidateEvaluations || []).some(candidate => candidate.sourceRunId === state.agent.runId)
+          ? state.agent.runtimeKind || null : null,
       result: null,
       currentAction: state.patchApplied
         ? { id: 'action.validation-after-baseline', type: 'test.plan', title: '提交优化候选测试', reason: `同 runner / 同 shape 的 ${baselineLabel} 已完成，且候选补丁已应用。`, expectedOutput: 'Candidate Benchmark · Accept Gate compare', risk: 'medium', approvalRequired: false }
@@ -425,7 +692,9 @@ export function applyOperatorTestSnapshot(state, snapshot) {
   if (state.iterationStats?.loopStatusReason === 'external_verification') {
     const { externalVerificationAcknowledged: _ack, ...restStats } = state.iterationStats;
     state.iterationStats = { ...restStats, loopStatus: 'running', loopStatusReason: null };
-    state.missionPaused = false;
+    // Only host command provenance on the owning benchmark controls this pause.
+    // Worker result/candidate fields cannot grant reference-reuse admission.
+    state.missionPaused = state.benchmark?.sourceOrigin?.kind === 'reference-reuse';
   }
   if (state.decisionReview?.status === 'awaiting_review') {
     state.decisionReview = { ...state.decisionReview, candidateId, recommendation, gate, gateEvaluatedAt: state.benchmark.completedAt };

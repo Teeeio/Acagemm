@@ -65,6 +65,8 @@ import { copyFile, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { createExperienceRepository } from '../client-runtime/experience-repository.mjs';
+import { createExperienceService } from '../client-runtime/application/experience-service.mjs';
 import {
   MODEL_OBSERVATION_PROVIDER, observeClaudeModel,
 } from '../client-runtime/model-observation.mjs';
@@ -234,11 +236,75 @@ await test('predicate is pure: it returns a boolean verdict and never mutates th
 // 2. The real live driver against an inert loopback port double
 // ---------------------------------------------------------------------------
 
+// Persist through the production repository, reopen it, then verify task-bound
+// readiness. Prompt context and latest collection counters supply no authority.
+await test('durable candidate experience: real persistence and exact positive/negative identities', async () => {
+  const rootDir = await mkdtemp(path.join(os.tmpdir(), 'observer-experience-'));
+  try {
+    const makeService = () => createExperienceService({ repository: createExperienceRepository({ rootDir }),
+      now: () => '2026-09-27T00:00:00.000Z', createId: () => 'experience-bound' });
+    const service = makeService();
+    const missionId = 'mission-bound';
+    const projectId = 'project-bound';
+    const patchDigest = 'c'.repeat(64);
+    const task = { status: 'completed', payload: { purpose: 'candidate', missionId, requestId: 'queue-bound',
+      candidate: { id: 'candidate-bound', digest: 'sha256:' + patchDigest, sourceRunId: 'agent-producing' } },
+    result: { environment: { source: 'local-shared-gpu', executionMode: 'gpu', liveHardware: true,
+      candidateDigest: patchDigest, runId: 'queue-bound' } } };
+    await service.recordObservation({ projectId, title: 'Completed candidate', content: 'Verified observation.', author: 'test',
+      evidence: { missionId, candidateId: 'candidate-bound', runId: 'queue-bound', patchDigest,
+        packageDigest: 'b'.repeat(64), environmentDigest: 'e'.repeat(64), acceptanceDigest: 'a'.repeat(64),
+        hardware: 'nvidia-gpu', executionMode: 'gpu', outcome: 'passed' } });
+    const experiences = (await makeService().read(null, { projectId })).experiences;
+    const input = { experiences, task, missionId, projectId };
+    const ready = acceptanceNs.hasDurableCandidateExperience;
+    assert.equal(ready(input), true, 'fresh disk read is sufficient even when the latest collection was skipped/zero');
+    assert.equal(ready({ ...input, task: { ...task, payload: { ...task.payload,
+      candidate: { ...task.payload.candidate, digest: patchDigest.toUpperCase() } } } }), true, 'equivalent SHA256 encodings bind');
+    for (const [label, mutate] of [
+      ['Mission', (x) => { x.experiences[0].evidence.missionId = 'foreign'; }],
+      ['project', (x) => { x.experiences[0].projectId = 'foreign'; }],
+      ['candidate id', (x) => { x.experiences[0].evidence.candidateId = 'foreign'; }],
+      ['digest', (x) => { x.experiences[0].evidence.patchDigest = 'd'.repeat(64); }],
+      ['queue identity', (x) => { x.experiences[0].evidence.runId = 'agent-producing'; }],
+      ['task Mission', (x) => { x.task.payload.missionId = 'foreign'; }],
+      ['task missing request', (x) => { delete x.task.payload.requestId; }],
+      ['task cancelled', (x) => { x.task.status = 'cancelled'; }],
+      ['task baseline', (x) => { x.task.payload.purpose = 'baseline'; }],
+      ['task result digest', (x) => { x.task.result.environment.candidateDigest = 'd'.repeat(64); }],
+      ['task simulated', (x) => { x.task.result.environment.simulated = true; }],
+      ['human record', (x) => { x.experiences[0].source = 'human'; }],
+      ['invalidated record', (x) => { x.experiences[0].status = 'invalidated'; }],
+      ['unverified record', (x) => { x.experiences[0].verification.status = 'unverified'; }],
+      ['CPU observation', (x) => { x.experiences[0].evidence.executionMode = 'cpu'; }],
+      ['failed observation', (x) => { x.experiences[0].evidence.outcome = 'failed'; }],
+      ['identity-less record', (x) => { delete x.experiences[0].id; }],
+      ['no durable record', (x) => { x.experiences = []; }],
+      ['duplicate binding', (x) => { x.experiences.push(structuredClone(x.experiences[0])); }],
+      ['missing expected Mission', (x) => { delete x.missionId; delete x.task.payload.missionId; delete x.experiences[0].evidence.missionId; }],
+      ['missing expected project', (x) => { delete x.projectId; delete x.experiences[0].projectId; }],
+    ]) {
+      const negative = structuredClone(input);
+      mutate(negative);
+      assert.equal(ready(negative), false, label + ' must not borrow durable evidence');
+    }
+    assert.equal(ready({ ...input, experiences: [{ source: 'human' }, null, ...experiences] }), true,
+      'unrelated records do not hide the unique exact execution observation');
+  } finally { await rm(rootDir, { recursive: true, force: true }); }
+});
+
 const SHADOW_FILES = Object.freeze([
   'scripts/e2e-shared-gpu-agent-iteration.mjs',
   'scripts/shared-gpu-acceptance.mjs',
   'scripts/experience-condition-study.mjs',
+  // The G-LOCAL-CORE Mission set and its §15.2 verdict helpers. Imported by the
+  // driver in every mode, so they belong to the executed module graph the harness
+  // must prove is the repository's own files; the default Mission set they sit
+  // beside is untouched by them.
+  'scripts/g-local-core-missions.mjs',
+  'scripts/local-core-acceptance.mjs',
   'client-runtime/platform-runtime.mjs',
+  'client-runtime/operator-language.mjs',
   'client-runtime/experience-selection.mjs',
   'client-runtime/experience-contract.mjs',
   'client-runtime/model-observation.mjs',
@@ -277,6 +343,8 @@ const runRoot = path.dirname(bridgeDir);
 const controlDir = process.env.HARNESS_CONTROL_DIR;
 const logFile = process.env.HARNESS_REQUEST_LOG;
 const recordsFile = process.env.HARNESS_BRIDGE_RECORDS;
+const scenario = process.env.HARNESS_SCENARIO || 'existing';
+const budgetScenario = scenario.startsWith('budget-');
 const missionId = '${MISSION_ID}';
 const projectId = '${PROJECT_ID}';
 const observedRunId = '${OBSERVED_RUN}';
@@ -293,6 +361,11 @@ let runStarted = false;
 let bridgeWritten = false;
 let stopped = false;
 const evidenceReady = () => existsSync(path.join(controlDir, 'evidence-ready'));
+// Serve one observation consistently across /state and /operator-tests. The
+// readiness file can appear between those HTTP requests; exposing ready tasks
+// with pre-ready counters accidentally exercises the durable fallback instead
+// of this scenario's existing-counter fast path. Assertions remain unchanged.
+let observedEvidenceReady = false;
 const record = (method, pathname, served) => {
   seq += 1;
   entries.push({ seq, at: new Date().toISOString(), method, path: pathname, served, runStarted, stopped });
@@ -327,10 +400,11 @@ const runHistory = [{
 // The durable execution experience of that source round, bound by mission, candidate id,
 // patch digest and the queue request id - the only record the continuation audit accepts.
 const experience = {
-  id: 'experience-harness-01', source: 'execution', version: 2,
+  id: 'experience-harness-01', source: 'execution', version: 2, projectId, status: 'active',
   content: 'reuse the tail-block vectorization that the verified candidate already recorded',
-  evidence: { missionId, candidateId, patchDigest: candidateDigest, runId: queueRequestId },
-  verification: { publishable: false },
+  evidence: { missionId, candidateId, patchDigest: candidateDigest, runId: queueRequestId,
+    executionMode: 'gpu', liveHardware: true, outcome: 'passed' },
+  verification: { status: 'observed', evidenceClass: 'hardware-observation', publishable: false },
 };
 // The prepared-before-send audit of the continuation round, kept REAL so that the post-stop
 // audit read has something to find: an audit that exists only for the original Mission id.
@@ -374,7 +448,7 @@ const candidateTask = ({ taskId, digestValue, requestId, completedAt }) => ({
   resourceRelease: { confirmed: true, status: 'confirmed', resources: [], missionId },
   payload: {
     missionId, purpose: 'candidate', requestId,
-    candidate: { id: 'candidate-' + taskId, digest: digestValue, sourceRunId: observedRunId },
+    candidate: { id: requestId === queueRequestId ? candidateId : 'candidate-' + taskId, digest: digestValue, sourceRunId: observedRunId },
     packageDigest: 'sha256:' + 'b'.repeat(64), admissionId: 'admission-' + taskId, workspaceId: missionId,
   },
   result: {
@@ -388,7 +462,7 @@ const tasks = [
   candidateTask({ taskId: 'task-candidate-02', digestValue: secondDigest, requestId: 'queue-harness-02', completedAt: '2026-09-15T08:10:00.000Z' }),
 ];
 // The real R4 evidence shape: an idempotent existing-only collect.
-const collection = () => (evidenceReady()
+const collection = () => (observedEvidenceReady && (scenario === 'existing' || scenario.endsWith('-counter'))
   ? { status: 'recorded', recorded: 0, existing: 1, skipped: 0 }
   : { status: 'skipped', recorded: 0, existing: 0, skipped: 0 });
 // The GPU baseline is scripted as already complete and the benchmark as idle: the driver's
@@ -406,6 +480,16 @@ const stoppedState = () => state({ stage: 'stopped', paused: true, loopStatus: '
   resourceRelease: { confirmed: true, status: 'confirmed', resources: [], missionId, runId: currentRunId } } });
 const withRelease = (value) => ({ ...value, workflowRecovery: { resourceRelease: {
   confirmed: true, status: 'confirmed', resources: [], missionId, runId: currentRunId } } });
+const observedState = () => {
+  const value = runningState();
+  if (budgetScenario && observedEvidenceReady) {
+    value.iterationStats.loopStatus = 'needs_human';
+    value.iterationStats.loopStatusReason = 'total_budget';
+    value.agent.status = 'cancelled';
+    value.agent.resourceRelease = { confirmed: true, status: 'confirmed', missionId, runId: currentRunId };
+  }
+  return value;
+};
 
 const writeBridgeRecords = () => {
   if (bridgeWritten) return;
@@ -471,7 +555,7 @@ const server = createServer(async (request, response) => {
     }
     if (pathname === '/api/operator-tests') {
       record('GET', pathname, 'tasks');
-      send(response, { tasks: evidenceReady() ? tasks : [] });
+      send(response, { tasks: observedEvidenceReady ? (budgetScenario ? tasks.slice(0, 1) : tasks) : [] });
       return;
     }
     if (/^\\/api\\/projects\\/[^/]+\\/experiences$/u.test(pathname)) {
@@ -479,7 +563,9 @@ const server = createServer(async (request, response) => {
       // The one durable execution experience bound to the verified source round, so the
       // continuation audit can bind it by mission/candidate/patch/queue instead of accepting
       // any experience the project happens to hold.
-      send(response, { experiences: [experience] });
+      const visible = structuredClone(experience);
+      if (scenario.includes('foreign')) visible.evidence.runId = 'unrelated-queue';
+      send(response, { experiences: [visible] });
       return;
     }
     if (pathname === '/api/actions/stop-mission') {
@@ -489,9 +575,10 @@ const server = createServer(async (request, response) => {
       return;
     }
     if (pathname === '/api/state') {
-      const served = stopped ? 'stopped' : runStarted ? (evidenceReady() ? 'evidence' : 'in-progress') : 'baseline';
+      observedEvidenceReady = evidenceReady();
+      const served = stopped ? 'stopped' : runStarted ? (observedEvidenceReady ? 'evidence' : 'in-progress') : 'baseline';
       record('GET', pathname, served);
-      send(response, { state: withRelease(stopped ? stoppedState() : runStarted ? runningState() : baselineState()) });
+      send(response, { state: withRelease(stopped ? stoppedState() : runStarted ? observedState() : baselineState()) });
       return;
     }
     record(request.method, pathname, 'unhandled');
@@ -514,7 +601,7 @@ const bridgeRecordFor = ({ runId, missionId, sessionId, model, events }) => ({
   },
 });
 
-const runDriverHarness = async () => {
+const runDriverHarness = async ({ scenario = 'existing' } = {}) => {
   const root = await mkdtemp(path.join(os.tmpdir(), 'observer-stop-harness-'));
   const artifacts = path.join(root, 'artifacts');
   const control = path.join(root, 'control');
@@ -557,6 +644,7 @@ const runDriverHarness = async () => {
     HARNESS_CONTROL_DIR: control,
     HARNESS_REQUEST_LOG: logFile,
     HARNESS_BRIDGE_RECORDS: recordsFile,
+    HARNESS_SCENARIO: scenario,
   });
   const result = { root, artifacts, control, shadow, logFile, recordsFile, stdout: '', stderr: '', exitCode: null, timedOut: false };
   const child = spawn(process.execPath, [path.join(shadow, DRIVER)], {
@@ -569,6 +657,7 @@ const runDriverHarness = async () => {
   // existing-only collect the driver observed in its live loop.
   const armEvidence = (async () => {
     for (let attempt = 0; attempt < 600; attempt += 1) {
+      if (child.exitCode !== null || child.signalCode !== null) return;
       if (existsSync(path.join(control, 'runs-started'))) break;
       await sleep(50);
     }
@@ -767,6 +856,41 @@ await test('wiring: every started run is still collected and the unobserved one 
 // ---------------------------------------------------------------------------
 // Verdict
 // ---------------------------------------------------------------------------
+
+for (const scenario of ['persisted', 'budget-persisted', 'budget-foreign', 'budget-foreign-counter', 'foreign-counter']) {
+  await test(`wiring: ${scenario} requires the completed task's own durable experience`, async () => {
+    const run = await runDriverHarness({ scenario });
+    try {
+      const expected = scenario === 'persisted' ? 'full_success' : scenario === 'budget-persisted' ? 'budget_terminal' : 'failure';
+      const detail = JSON.stringify({ outcome: run.attempt?.outcome, failure: run.attempt?.failure, stderr: run.stderr });
+      assert.equal(run.timedOut, false, detail);
+      assert.equal(run.attempt?.outcome, expected, detail);
+      assert.equal(run.preStopState?.state?.iterationStats?.experienceCollection?.recorded, 0);
+      assert.equal(run.preStopState?.state?.iterationStats?.experienceCollection?.existing, scenario.endsWith('-counter') ? 1 : 0);
+      const read = run.requests.find((entry) => entry.served === 'experiences');
+      const stop = run.requests.find((entry) => entry.served === 'stop');
+      assert.ok(read && stop);
+      assert.equal(read.seq < stop.seq, scenario !== 'foreign-counter',
+        'fallback checks before stopping; a positive readiness counter still stops before its final durable check');
+      if (scenario.startsWith('budget-foreign')) {
+        assert.match(run.attempt?.failure?.message ?? '', /Iteration stopped/,
+          'wrong queue identity must fail at the terminal observation, not be accepted and fail a later audit');
+        assert.equal(run.attempt?.fullSuccess, false);
+      } else if (scenario === 'foreign-counter') {
+        assert.match(run.attempt?.failure?.message ?? '', /no uniquely bound durable execution experience/,
+          'positive collection counters alone must never be acceptance proof');
+        assert.equal(run.attempt?.fullSuccess, false);
+      } else {
+        assert.equal(run.exitCode, 0, detail);
+        assert.equal(run.attempt?.failure, null, detail);
+        assert.equal(run.summary?.summaries?.[0]?.continuationAudit?.selectedExperience?.evidenceRunId, 'queue-harness-01');
+        assert.equal(run.summary?.summaries?.[0]?.stopReceipt?.confirmed, true);
+        if (scenario === 'budget-persisted') assert.equal(run.attempt?.fullSuccess, false,
+          'a safe budget terminal never becomes full two-round success');
+      }
+    } finally { await rm(run.root, { recursive: true, force: true }); }
+  });
+}
 
 if (harness.root) await rm(harness.root, { recursive: true, force: true }).catch(() => {});
 

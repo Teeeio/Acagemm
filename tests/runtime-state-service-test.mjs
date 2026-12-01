@@ -15,4 +15,12 @@ const calls = [];
 const routes = createRuntimeStateRoutes({ json: (_response, status, body) => calls.push({ status, body }), readJson: async () => ({ unreadCount: 0 }), runtimeState: { patch: async (body) => ({ statusCode: 200, payload: { body } }) } });
 assert.equal(await routes({ request: { method: 'PATCH' }, response: {}, url: new URL('http://local/api/state') }), true);
 assert.equal(calls[0].body.body.unreadCount, 0);
+state = { ...state, activeMissionId: 'generation', missions: [{ id: 'generation', executionMode: 'generate-only' }], agent: { runId: 'run-one' }, missionPaused: true, missionBudgetMs: 180000, missionBudgetStartedAt: 'original' };
+const original = structuredClone(state);
+for (const body of [{ missionPaused: false }, { missionBudgetMs: 0 }, { timeBudgetHours: 5 }, { testMatrix: { environments: ['other'], stages: ['Correctness'] } }, { workspace: 'new' }]) {
+  assert.equal((await service.patch(body)).payload.code, 'GENERATION_ONLY_CONTRACT_FROZEN');
+  assert.deepEqual(state, original);
+}
+assert.equal((await service.patch({ unreadCount: 0, missionPaused: true })).statusCode, 200);
+assert.equal(state.missionBudgetStartedAt, 'original');
 console.log('[runtime-state-service] matrix, budget, pause/resume, and route contracts passed');

@@ -163,7 +163,9 @@ try {
   spy.inputs.length = 0;
   const cancelled = await advanceIteration(roundState({ status: 'cancelled', resourceRelease: RELEASE_CONFIRMED }), { startMainRound });
   assert.equal(spy.calls, 0, '已取消且已确认释放的 Round 不得被重新启动');
-  assert.equal(cancelled.action, 'none');
+  // 但也不能永远停在 {action:'none'}：取消是有限终态，必须留下可见原因。
+  assert.equal(cancelled.action, 'needs_human');
+  assert.equal(cancelled.state.iterationStats.loopStatusReason, 'candidate_generation_cancelled');
 
   const unconfirmed = await advanceIteration(roundState({ status: 'cancelled', resourceRelease: { confirmed: false, status: 'unconfirmed' } }), { startMainRound });
   assert.equal(spy.calls, 0, 'fail-closed：释放未确认时同样不得重启，且必须报为待确认或需人工介入');
